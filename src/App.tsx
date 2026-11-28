@@ -695,8 +695,8 @@ export default function App() {
       {/* Sticky Bottom Navigation Bar: Home (Left) · Purchases (Middle) · Log (Right) */}
       <BottomNav
         activeTab={activeTab}
-        lightSurface={logExpanded}
-        showBackdrop={activeTab === 'purchases' ? purchasesExpanded : logExpanded}
+        lightSurface={false}
+        showBackdrop={activeTab === 'purchases' ? purchasesExpanded : false}
         onSelectTab={(tab) => {
           setLogExpanded(false);
           setLogModalOpen(false);

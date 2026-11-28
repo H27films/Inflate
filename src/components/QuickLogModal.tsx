@@ -19,15 +19,16 @@ import {
 import { detectCurrentLocationName, getTodayIso } from '../data/initialGarage';
 import { ArcDatePicker } from './ArcDatePicker';
 
+export type LogModalStep = 'choose' | 'air' | 'wash';
+
 interface QuickLogModalProps {
   open: boolean;
   car: CarProfile;
+  initialStep?: LogModalStep;
   onClose: () => void;
   onLogCreated: (entry: Omit<PressureLogEntry, 'id'>) => void;
   onWashLogCreated: (entry: Omit<CarWashLogEntry, 'id'>) => void;
 }
-
-type LogModalStep = 'choose' | 'air' | 'wash';
 
 export function WheelTyreIcon({ className = 'w-[22px] h-[22px]' }: { className?: string }) {
   return (
@@ -115,6 +116,7 @@ function CarWashIcon({ className = 'w-[22px] h-[22px]' }: { className?: string }
 export function QuickLogModal({
   open,
   car,
+  initialStep = 'choose',
   onClose,
   onLogCreated,
   onWashLogCreated,
@@ -122,7 +124,7 @@ export function QuickLogModal({
   const latestPressure = car.pressureLogs[0];
   const latestWash = car.carWashLogs?.[0];
 
-  const [step, setStep] = useState<LogModalStep>('choose');
+  const [step, setStep] = useState<LogModalStep>(initialStep);
   const [date, setDate] = useState(getTodayIso());
   const [locationText, setLocationText] = useState('');
   const [detectingLoc, setDetectingLoc] = useState(false);
@@ -144,7 +146,7 @@ export function QuickLogModal({
   useEffect(() => {
     if (!open) return;
 
-    setStep('choose');
+    setStep(initialStep);
     setDate(getTodayIso());
     setLocationText(latestPressure?.station ?? '');
     setBeforeInputs({ FL: '', FR: '', RL: '', RR: '' });
@@ -157,7 +159,7 @@ export function QuickLogModal({
 
     setLocError(null);
     setDetectingLoc(false);
-  }, [open, car.id, latestPressure?.station, latestWash?.location]);
+  }, [open, car.id, initialStep, latestPressure?.station, latestWash?.location]);
 
   const handleRequestLocation = async (target: 'air' | 'wash') => {
     if (detectingLoc) return;

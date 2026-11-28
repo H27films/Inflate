@@ -1,12 +1,15 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Trash2, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
+import { MapPin, Maximize2, Minimize2, Plus, Trash2, X } from 'lucide-react';
 import { CarId, CarProfile, CarRenewals, CORNER_LABELS, TyreCorner } from '../types';
 import {
+  formatDaysBetween,
+  formatDisplayDate,
+  formatRelativeDays,
   formatRenewalDate,
   getCornerPurchaseInfo,
   getDaysSince,
-  getTodayIso,
   parseLocalDate,
 } from '../data/initialGarage';
 import { ArcDatePicker } from './ArcDatePicker';
@@ -17,7 +20,16 @@ interface CarBirdsEyeViewProps {
   onSelectCorner: (corner: TyreCorner | null) => void;
   onUpdateRenewal: (field: keyof CarRenewals, date: string) => void;
   onDeleteCarWashLog?: (id: string) => void;
+  onOpenLogWash?: () => void;
 }
+
+const WASH_PREVIEW_LIMIT = 5;
+
+const GLASS_WELL_CLASS =
+  'bg-gradient-to-b from-[#D4D7D3]/50 via-[#E2E4E1]/48 to-[#F5F6F4]/62 backdrop-blur-md shadow-[inset_0_1.5px_3px_rgba(17,19,21,0.06),inset_0_-1px_1.5px_rgba(255,255,255,0.9)]';
+
+const GLASS_ICON_BTN_CLASS =
+  'w-9 h-9 rounded-full bg-gradient-to-b from-[#D7DAD6]/52 to-white/68 backdrop-blur-md shadow-[inset_0_1px_1.5px_rgba(255,255,255,0.9),0_2px_6px_rgba(17,19,21,0.05)] flex items-center justify-center text-[#111315] hover:from-white/80 hover:to-white/90 transition-all shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25';
 
 interface WheelSpot {
   corner: TyreCorner;
@@ -576,7 +588,9 @@ export function CarBirdsEyeView({
   onSelectCorner,
   onUpdateRenewal,
   onDeleteCarWashLog,
+  onOpenLogWash,
 }: CarBirdsEyeViewProps) {
+  const prefersReducedMotion = useReducedMotion();
   const [cutoutUrls, setCutoutUrls] = useState<Partial<Record<CarId, string>>>({});
   const [dirtyCutoutUrls, setDirtyCutoutUrls] = useState<Partial<Record<CarId, string>>>({});
   const [roofSelected, setRoofSelected] = useState(false);
@@ -584,6 +598,8 @@ export function CarBirdsEyeView({
   const [keepClipped, setKeepClipped] = useState(false);
   const [editingField, setEditingField] = useState<keyof CarRenewals | null>(null);
   const [draftDate, setDraftDate] = useState('2027-01-10');
+  const [washHistoryOpen, setWashHistoryOpen] = useState(false);
+  const [showAllWashes, setShowAllWashes] = useState(false);
 
   const zoomedCorner: TyreCorner | null =
     isZoomedIn && selectedCorner ? selectedCorner : null;
@@ -593,7 +609,15 @@ export function CarBirdsEyeView({
     setIsZoomedIn(false);
     setKeepClipped(false);
     setEditingField(null);
+    setWashHistoryOpen(false);
+    setShowAllWashes(false);
   }, [car.id]);
+
+  useEffect(() => {
+    if (!washHistoryOpen) {
+      setShowAllWashes(false);
+    }
+  }, [washHistoryOpen]);
 
   useEffect(() => {
     if (zoomedCorner) {
@@ -636,13 +660,16 @@ export function CarBirdsEyeView({
   const insuranceDate = car.renewals?.insurance ?? '2027-01-10';
   const cartaxDate = car.renewals?.cartax ?? '2027-01-10';
   const coolantDate = car.renewals?.coolant ?? '2026-11-16';
-  const latestLoggedWashDate = car.carWashLogs?.[0]?.date ?? null;
-  const carWashDate =
-    car.renewals?.carWash && latestLoggedWashDate
-      ? car.renewals.carWash >= latestLoggedWashDate
-        ? car.renewals.carWash
-        : latestLoggedWashDate
-      : car.renewals?.carWash ?? latestLoggedWashDate;
+  const sortedCarWashLogs = [...(car.carWashLogs ?? [])].sort((a, b) =>
+    b.date.localeCompare(a.date)
+  );
+  const carWashDate = sortedCarWashLogs[0]?.date ?? null;
+  const hasMoreWashesThanLimit = sortedCarWashLogs.length > WASH_PREVIEW_LIMIT;
+  const visibleWashLogs =
+    showAllWashes || !hasMoreWashesThanLimit
+      ? sortedCarWashLogs
+      : sortedCarWashLogs.slice(0, WASH_PREVIEW_LIMIT);
+  const remainingWashCount = Math.max(0, sortedCarWashLogs.length - WASH_PREVIEW_LIMIT);
   const insuranceCountdown = getRenewalCountdown(insuranceDate);
   const cartaxCountdown = getRenewalCountdown(cartaxDate);
   const carWashDays = carWashDate ? getDaysSince(carWashDate) : null;
@@ -1176,11 +1203,11 @@ export function CarBirdsEyeView({
                 >
                   <button
                     type="button"
-                    onClick={() => openEditRenewal('carWash', carWashDate ?? getTodayIso())}
+                    onClick={() => setWashHistoryOpen(true)}
                     aria-label={
                       carWashDate
-                        ? `Edit car wash date (${formatRenewalDate(carWashDate)})`
-                        : 'Enter car wash date'
+                        ? `View car wash log (${formatRenewalDate(carWashDate)})`
+                        : 'View car wash log'
                     }
                     className="group text-left space-y-0.5 cursor-pointer focus:outline-none"
                   >
@@ -1198,7 +1225,7 @@ export function CarBirdsEyeView({
                           : 'font-normal text-[#5E646A] group-hover:text-[#4E6A94]'
                       }`}
                     >
-                      {carWashDate ? formatRenewalDate(carWashDate) : 'Enter date'}
+                      {carWashDate ? formatRenewalDate(carWashDate) : 'Log wash'}
                     </p>
                   </button>
                 </motion.div>
@@ -1425,9 +1452,7 @@ export function CarBirdsEyeView({
                       ? 'Insurance Renewal'
                       : editingField === 'cartax'
                         ? 'Car Tax Renewal'
-                        : editingField === 'carWash'
-                          ? 'Car Wash'
-                          : 'Coolant'}
+                        : 'Coolant'}
                   </h3>
                   <p className="text-xs text-[#5E646A] mt-0.5">{car.displayTitle}</p>
                 </div>
@@ -1443,20 +1468,10 @@ export function CarBirdsEyeView({
 
               <div>
                 <span className="text-[11px] font-medium text-[#5E646A]">
-                  {editingField === 'carWash'
-                    ? 'Last wash date'
-                    : editingField === 'coolant'
-                      ? 'Last entry date'
-                      : 'Renewal date'}
+                  {editingField === 'coolant' ? 'Last entry date' : 'Renewal date'}
                 </span>
                 <ArcDatePicker
-                  label={
-                    editingField === 'carWash'
-                      ? 'Last wash date'
-                      : editingField === 'coolant'
-                        ? 'Last entry date'
-                        : 'Renewal date'
-                  }
+                  label={editingField === 'coolant' ? 'Last entry date' : 'Renewal date'}
                   value={draftDate}
                   onChange={setDraftDate}
                   buttonClassName="mt-1.5 w-full h-11 px-3 rounded-xl bg-[#F3F4F2] border border-black/10 text-sm font-mono text-[#111315] flex items-center justify-between gap-2 hover:border-black/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315] transition-colors cursor-pointer"
@@ -1478,45 +1493,218 @@ export function CarBirdsEyeView({
                   Save
                 </button>
               </div>
-
-              {editingField === 'carWash' && (car.carWashLogs?.length ?? 0) > 0 && (
-                <div className="pt-3 border-t border-black/8 space-y-2">
-                  <p className="text-[11px] font-medium text-[#5E646A]">
-                    Recent washes
-                  </p>
-                  <div className="max-h-36 overflow-y-auto space-y-1.5 pr-0.5">
-                    {car.carWashLogs!.slice(0, 6).map((wash) => (
-                      <div
-                        key={wash.id}
-                        className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[#F3F4F2] text-xs"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-medium text-[#111315] truncate">
-                            {wash.location}
-                          </p>
-                          <p className="text-[11px] font-mono text-[#5E646A] tabular-nums">
-                            {formatRenewalDate(wash.date)} · {formatPrice(wash.price)}
-                          </p>
-                        </div>
-                        {onDeleteCarWashLog && (
-                          <button
-                            type="button"
-                            onClick={() => onDeleteCarWashLog(wash.id)}
-                            aria-label={`Delete car wash on ${wash.date}`}
-                            className="w-7 h-7 rounded-full flex items-center justify-center text-[#9AA0A6] hover:text-red-600 hover:bg-red-50 transition-colors shrink-0 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </motion.form>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Car Wash History Pop-Up (read-only from Log Wash entries; frosted glass) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {washHistoryOpen && (
+              <motion.div
+                key="car-wash-history-modal"
+                initial={{ opacity: 0 }}
+                animate={{
+                  opacity: 1,
+                  transition: {
+                    duration: prefersReducedMotion ? 0.14 : 0.28,
+                    ease: [0.22, 1, 0.36, 1],
+                  },
+                }}
+                exit={{
+                  opacity: 0,
+                  transition: {
+                    duration: prefersReducedMotion ? 0.12 : 0.22,
+                    ease: [0.4, 0, 1, 1],
+                  },
+                }}
+                onClick={() => setWashHistoryOpen(false)}
+                className="fixed inset-0 z-50 bg-[#E9EBE7]/45 backdrop-blur-md flex items-end sm:items-center justify-center px-3.5 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-4"
+              >
+                <motion.section
+                  key="car-wash-history-sheet"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Car wash history"
+                  initial={
+                    prefersReducedMotion
+                      ? { opacity: 0 }
+                      : { y: 36, opacity: 0, scale: 0.985 }
+                  }
+                  animate={{
+                    y: 0,
+                    opacity: 1,
+                    scale: 1,
+                    transition: {
+                      duration: prefersReducedMotion ? 0.14 : 0.32,
+                      ease: [0.22, 1, 0.36, 1],
+                    },
+                  }}
+                  exit={
+                    prefersReducedMotion
+                      ? { opacity: 0 }
+                      : {
+                          y: 28,
+                          opacity: 0,
+                          scale: 0.985,
+                          transition: {
+                            duration: 0.2,
+                            ease: [0.4, 0, 1, 1],
+                          },
+                        }
+                  }
+                  onClick={(e) => e.stopPropagation()}
+                  className={`w-full max-w-[396px] rounded-[28px] bg-gradient-to-b from-white/82 via-[#F2F3F0]/74 to-[#E7E9E6]/70 backdrop-blur-2xl shadow-[0_20px_50px_rgba(17,19,21,0.16),inset_0_1.5px_1.5px_rgba(255,255,255,0.95),inset_0_-1px_2px_rgba(17,19,21,0.05)] flex flex-col overflow-hidden ${
+                    showAllWashes ? 'max-h-[88dvh]' : 'max-h-[82dvh]'
+                  }`}
+                >
+                  <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-3 shrink-0">
+                    <div className="flex items-baseline gap-2 min-w-0">
+                      <h2 className="font-display text-[16px] font-semibold tracking-tight text-[#111315] truncate">
+                        Car Wash
+                      </h2>
+                      {carWashDate && (
+                        <span className="text-[11px] font-medium text-[#5E646A] tabular-nums whitespace-nowrap shrink-0">
+                          · {formatRelativeDays(carWashDate)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {onOpenLogWash && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWashHistoryOpen(false);
+                            onOpenLogWash();
+                          }}
+                          aria-label="Log car wash"
+                          title="Log car wash"
+                          className="w-9 h-9 rounded-full bg-[#111315] text-white hover:bg-black/85 active:scale-[0.96] shadow-[0_4px_12px_rgba(17,19,21,0.18)] transition-all flex items-center justify-center shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25"
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setWashHistoryOpen(false)}
+                        aria-label="Close car wash history"
+                        title="Close"
+                        className={GLASS_ICON_BTN_CLASS}
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-black/[0.05] flex-1 overflow-y-auto no-scrollbar px-4 py-3 space-y-3">
+                    {sortedCarWashLogs.length === 0 ? (
+                      <div className="py-8 text-center space-y-3">
+                        <p className="text-xs text-[#5E646A]">
+                          No car washes logged yet. Tap + above to log a wash.
+                        </p>
+                        {onOpenLogWash && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setWashHistoryOpen(false);
+                              onOpenLogWash();
+                            }}
+                            className="h-10 px-5 rounded-full bg-[#111315] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-[0_8px_22px_rgba(17,19,21,0.18)] hover:bg-black/85 active:scale-[0.98] transition-all cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Log Wash</span>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        <ul className="divide-y divide-black/[0.06]">
+                          {visibleWashLogs.map((wash, idx) => {
+                            const olderWash = sortedCarWashLogs[idx + 1];
+                            const intervalLabel =
+                              idx === 0
+                                ? formatRelativeDays(wash.date)
+                                : olderWash
+                                  ? formatDaysBetween(wash.date, olderWash.date)
+                                  : formatRelativeDays(wash.date);
+
+                            return (
+                              <li key={wash.id} className="py-1 first:pt-0 last:pb-0">
+                                <div className="flex items-start justify-between gap-2.5 px-2.5 py-2.5 -mx-2.5 rounded-2xl hover:bg-white/35 transition-colors">
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="font-display font-semibold text-sm text-[#111315]">
+                                        {formatDisplayDate(wash.date)}
+                                      </span>
+                                      <span aria-hidden="true" className="text-[#8C9298]">
+                                        ·
+                                      </span>
+                                      <span className="text-xs text-[#5E646A] tabular-nums">
+                                        {intervalLabel}
+                                      </span>
+                                      <span aria-hidden="true" className="text-[#8C9298]">
+                                        ·
+                                      </span>
+                                      <span className="font-mono text-xs font-semibold text-[#111315] tabular-nums">
+                                        {formatPrice(wash.price)}
+                                      </span>
+                                    </div>
+                                    <div className="mt-1 inline-flex items-center gap-1 text-xs text-[#5E646A] font-medium max-w-full">
+                                      <MapPin className="w-3 h-3 text-[#5E646A] shrink-0" />
+                                      <span className="truncate">{wash.location}</span>
+                                    </div>
+                                  </div>
+
+                                  {onDeleteCarWashLog && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onDeleteCarWashLog(wash.id)}
+                                      aria-label={`Delete car wash on ${wash.date}`}
+                                      className="min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center text-[#7E848A] hover:text-red-600 hover:bg-white/70 transition-colors shrink-0 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+
+                        {hasMoreWashesThanLimit && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAllWashes((prev) => !prev)}
+                            className={`w-full min-h-[42px] rounded-full ${GLASS_WELL_CLASS} hover:from-[#CFD3CE]/58 hover:to-white/75 text-xs font-semibold text-[#111315] flex items-center justify-center gap-1.5 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25`}
+                          >
+                            {showAllWashes ? (
+                              <>
+                                <Minimize2 className="w-3.5 h-3.5" />
+                                <span>Show less</span>
+                              </>
+                            ) : (
+                              <>
+                                <Maximize2 className="w-3.5 h-3.5" />
+                                <span>
+                                  See more ({remainingWashCount}{' '}
+                                  {remainingWashCount === 1 ? 'more entry' : 'more entries'})
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </motion.section>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </div>
   );
 }

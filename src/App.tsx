@@ -44,7 +44,7 @@ import {
 import { CarBirdsEyeView } from './components/CarBirdsEyeView';
 import { PressureLogSheet } from './components/PressureLogSheet';
 import { PurchasesView } from './components/PurchasesView';
-import { QuickLogModal } from './components/QuickLogModal';
+import { QuickLogModal, type LogModalStep } from './components/QuickLogModal';
 import { ActiveTab, BottomNav } from './components/BottomNav';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -88,6 +88,7 @@ export default function App() {
   const [logExpanded, setLogExpanded] = useState(false);
   const [purchasesExpanded, setPurchasesExpanded] = useState(false);
   const [logModalOpen, setLogModalOpen] = useState(false);
+  const [logModalInitialStep, setLogModalInitialStep] = useState<LogModalStep>('choose');
   const [addPurchaseOpen, setAddPurchaseOpen] = useState(false);
   const [shouldSkipBootSplash] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -367,10 +368,14 @@ export default function App() {
   const sortedPressureLogs = [...activeCar.pressureLogs].sort((a, b) =>
     b.date.localeCompare(a.date)
   );
+  const sortedCarWashLogs = [...(activeCar.carWashLogs ?? [])].sort((a, b) =>
+    b.date.localeCompare(a.date)
+  );
 
   const carWithSortedLogs: CarProfile = {
     ...activeCar,
     pressureLogs: sortedPressureLogs,
+    carWashLogs: sortedCarWashLogs,
   };
 
   const latestPressure = sortedPressureLogs[0] ?? null;
@@ -442,10 +447,6 @@ export default function App() {
 
   const handleAddCarWashLog = (entry: Omit<CarWashLogEntry, 'id'>) => {
     runFirestoreAction(addCarWashLogRecord(user.uid, activeCarId, entry));
-    const currentWashDate = activeCar.renewals?.carWash;
-    if (!currentWashDate || entry.date >= currentWashDate) {
-      handleUpdateRenewal('carWash', entry.date);
-    }
   };
 
   const handleDeleteCarWashLog = (id: string) => {
@@ -590,6 +591,12 @@ export default function App() {
                 onSelectCorner={setSelectedCorner}
                 onUpdateRenewal={handleUpdateRenewal}
                 onDeleteCarWashLog={handleDeleteCarWashLog}
+                onOpenLogWash={() => {
+                  setLogExpanded(false);
+                  setAddPurchaseOpen(false);
+                  setLogModalInitialStep('wash');
+                  setLogModalOpen(true);
+                }}
               />
             </div>
 
@@ -706,6 +713,7 @@ export default function App() {
         onOpenLog={() => {
           setLogExpanded(false);
           setAddPurchaseOpen(false);
+          setLogModalInitialStep('choose');
           setLogModalOpen((prev) => !prev);
         }}
       />
@@ -714,6 +722,7 @@ export default function App() {
       <QuickLogModal
         open={logModalOpen}
         car={carWithSortedLogs}
+        initialStep={logModalInitialStep}
         onClose={() => setLogModalOpen(false)}
         onLogCreated={handleAddPressureLog}
         onWashLogCreated={handleAddCarWashLog}

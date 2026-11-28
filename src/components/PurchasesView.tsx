@@ -36,6 +36,7 @@ import {
   WHEEL_STYLE_OPTIONS,
 } from './SavedTyresCarousel';
 import { ArcDatePicker } from './ArcDatePicker';
+import { ArcSelectPicker } from './ArcSelectPicker';
 
 interface PurchasesViewProps {
   car: CarProfile;
@@ -160,6 +161,12 @@ function findMatchingContact(
     );
   });
 }
+
+const GLASS_WELL_CLASS =
+  'bg-gradient-to-b from-[#D4D7D3]/50 via-[#E2E4E1]/48 to-[#F5F6F4]/62 backdrop-blur-md shadow-[inset_0_1.5px_3px_rgba(17,19,21,0.06),inset_0_-1px_1.5px_rgba(255,255,255,0.9)]';
+
+const GLASS_ICON_BTN_CLASS =
+  'w-9 h-9 rounded-full bg-gradient-to-b from-[#D7DAD6]/52 to-white/68 backdrop-blur-md shadow-[inset_0_1px_1.5px_rgba(255,255,255,0.9),0_2px_6px_rgba(17,19,21,0.05)] flex items-center justify-center text-[#111315] hover:from-white/80 hover:to-white/90 transition-all shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25';
 
 const MONTH_MAP: Record<string, string> = {
   jan: '01',
@@ -1768,473 +1775,547 @@ export function PurchasesView({
               <motion.div
                 key="add-form-modal"
                 initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-start justify-center pt-[calc(4.15rem+env(safe-area-inset-top))] px-0 sm:px-4"
+                animate={{
+                  opacity: 1,
+                  transition: {
+                    duration: prefersReduced ? 0.12 : 0.24,
+                    ease: [0.22, 1, 0.36, 1],
+                  },
+                }}
+                exit={{
+                  opacity: 0,
+                  transition: {
+                    duration: prefersReduced ? 0.1 : 0.18,
+                    ease: [0.4, 0, 1, 1],
+                  },
+                }}
+                className="fixed inset-0 z-50 bg-[#E9EBE7]/45 backdrop-blur-md flex items-end sm:items-center justify-center px-3.5 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-4"
                 onClick={onCloseAddModal}
               >
                 {addMode === 'tyre' ? (
-              <motion.form
-                role="dialog"
-                aria-modal="true"
-                aria-label="Add tyre to carousel"
-                initial={{ y: -24, opacity: 0, scale: 0.98 }}
-                animate={{ y: 0, opacity: 1, scale: 1 }}
-                exit={{ y: -20, opacity: 0, scale: 0.98 }}
-                transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                onClick={(e) => e.stopPropagation()}
-                onSubmit={handleCarouselTyreSubmit}
-                className="w-full max-w-md h-[calc(100dvh-4.15rem-env(safe-area-inset-top))] bg-white rounded-t-3xl rounded-b-none px-5 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-3 shadow-2xl overflow-y-auto flex flex-col justify-between"
-              >
-                <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setAddMode('choose')}
-                      aria-label="Back to options"
-                      className="w-9 h-9 rounded-full bg-[#F3F4F2] flex items-center justify-center text-[#111315] hover:bg-[#E7E9E5] cursor-pointer"
-                    >
-                      <ArrowLeft className="w-4 h-4" />
-                    </button>
-                    <div>
-                      <h3 className="font-display text-lg font-semibold text-[#111315]">
-                        Add tyres
-                      </h3>
-                      <p className="text-xs text-[#5E646A]">
-                        {car.displayTitle} ({car.trim})
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onCloseAddModal}
-                    aria-label="Close modal"
-                    className="w-10 h-10 rounded-full bg-[#F3F4F2] flex items-center justify-center text-[#111315] cursor-pointer"
+                  <motion.form
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Add tyre to carousel"
+                    initial={
+                      prefersReduced
+                        ? { opacity: 0 }
+                        : { y: 26, opacity: 0, scale: 0.98 }
+                    }
+                    animate={{
+                      y: 0,
+                      opacity: 1,
+                      scale: 1,
+                      transition: {
+                        duration: prefersReduced ? 0.12 : 0.3,
+                        ease: [0.22, 1, 0.36, 1],
+                      },
+                    }}
+                    exit={
+                      prefersReduced
+                        ? { opacity: 0 }
+                        : {
+                            y: 20,
+                            opacity: 0,
+                            scale: 0.98,
+                            transition: {
+                              duration: 0.18,
+                              ease: [0.4, 0, 1, 1],
+                            },
+                          }
+                    }
+                    onClick={(e) => e.stopPropagation()}
+                    onSubmit={handleCarouselTyreSubmit}
+                    className="w-full max-w-[396px] rounded-[28px] p-4 bg-gradient-to-b from-white/82 via-[#F2F3F0]/74 to-[#E7E9E6]/70 backdrop-blur-2xl shadow-[0_20px_50px_rgba(17,19,21,0.16),inset_0_1.5px_1.5px_rgba(255,255,255,0.95),inset_0_-1px_2px_rgba(17,19,21,0.05)] max-h-[86dvh] overflow-y-auto no-scrollbar space-y-3"
                   >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setAddMode('choose')}
+                        aria-label="Back to options"
+                        className={GLASS_ICON_BTN_CLASS}
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                      </button>
 
-                {/* Wheel Image Style Picker */}
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <label className="block text-xs font-medium text-[#5E646A]">
-                      Wheel style
-                    </label>
-                    <button
-                      type="button"
-                      disabled={uploadingCarouselPng}
-                      onClick={() => carouselFileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#111315] hover:text-[#FF5A1F] transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <Upload className="w-3 h-3" />
-                      <span>
-                        {uploadingCarouselPng
-                          ? 'Uploading...'
-                          : carouselImageFileName
-                            ? 'Replace PNG'
-                            : 'Upload PNG'}
-                      </span>
-                    </button>
-                    <input
-                      ref={carouselFileInputRef}
-                      type="file"
-                      accept="image/png"
-                      onChange={handleCarouselPngUpload}
-                      className="hidden"
-                    />
-                  </div>
-                  {carouselImageFileName && (
-                    <p className="mb-2 text-[11px] font-mono text-[#5E646A] truncate">
-                      Linked cutout: {carouselImageFileName}
-                    </p>
-                  )}
-                  <div className="grid grid-cols-4 gap-2">
-                    {WHEEL_STYLE_OPTIONS.map((opt) => {
-                      const selected = !carouselImageFileName && carouselWheelKey === opt.key;
-                      return (
+                      <div className="flex items-center gap-2">
+                        <WheelTyreIcon className="w-[18px] h-[18px] text-[#111315]" />
+                        <h3 className="font-display text-[16px] font-semibold tracking-tight text-[#111315]">
+                          Add Tyres
+                        </h3>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={onCloseAddModal}
+                        aria-label="Close modal"
+                        className={GLASS_ICON_BTN_CLASS}
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {/* Wheel Image Style Picker */}
+                    <div>
+                      <div className="flex items-center justify-between gap-2 px-0.5 mb-1.5">
+                        <span className="text-[11px] font-medium text-[#5E646A]">
+                          Wheel style
+                        </span>
                         <button
-                          key={opt.key}
                           type="button"
-                          onClick={() => {
-                            setCarouselWheelKey(opt.key);
-                            setCarouselImageFileName(undefined);
-                            setCarouselImageUrl(undefined);
-                          }}
-                          className={`p-1.5 rounded-2xl border flex flex-col items-center gap-1 transition-all cursor-pointer ${
-                            selected
-                              ? 'border-[#111315] bg-[#F3F4F2] ring-1 ring-[#111315]'
-                              : 'border-black/10 bg-white hover:bg-[#F7F8F6]'
-                          }`}
+                          disabled={uploadingCarouselPng}
+                          onClick={() => carouselFileInputRef.current?.click()}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#111315] hover:text-[#FF5A1F] transition-colors cursor-pointer disabled:opacity-50"
                         >
-                          <img
-                            src={opt.src}
-                            alt={opt.label}
-                            referrerPolicy="no-referrer"
-                            className="w-11 h-11 object-contain"
-                          />
-                          <span className="text-[10px] font-medium text-[#111315] whitespace-nowrap">
-                            {opt.label}
+                          <Upload className="w-3 h-3" />
+                          <span>
+                            {uploadingCarouselPng
+                              ? 'Uploading...'
+                              : carouselImageFileName
+                                ? 'Replace PNG'
+                                : 'Upload PNG'}
                           </span>
                         </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Front / Back / Front & Back Axle Selector */}
-                <div>
-                  <label className="block text-xs font-medium text-[#5E646A] mb-1.5">
-                    Axle
-                  </label>
-                  <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#F3F4F2]">
-                    {(['Front', 'Back', 'Front & Back'] as TyreAxle[]).map((option) => {
-                      const active = carouselAxle === option;
-                      return (
-                        <button
-                          key={option}
-                          type="button"
-                          onClick={() => handleCarouselAxleChange(option)}
-                          className={`min-h-[40px] px-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                            active
-                              ? 'bg-[#111315] text-white shadow-xs'
-                              : 'text-[#5E646A] hover:text-[#111315]'
-                          }`}
-                        >
-                          {option}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-[#5E646A] mb-1">
-                      Tyre size
-                    </label>
-                    <select
-                      required
-                      value={carouselTyreSize}
-                      onChange={(e) => setCarouselTyreSize(e.target.value)}
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F3F4F2] border border-black/8 font-mono text-xs text-[#111315] focus:outline-none focus:ring-2 focus:ring-[#111315]"
-                    >
-                      {sizingOptions.map((size) => (
-                        <option key={size} value={size}>
-                          {size}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#5E646A] mb-1">
-                      Price per tyre (RM)
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min="0"
-                      step="0.01"
-                      value={carouselPrice}
-                      onChange={(e) => setCarouselPrice(e.target.value)}
-                      placeholder="259"
-                      className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F3F4F2] border border-black/8 font-mono text-sm text-[#111315] focus:outline-none focus:ring-2 focus:ring-[#111315]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-[#5E646A] mb-1">
-                    Tyre name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={carouselBrandModel}
-                    onChange={(e) => setCarouselBrandModel(e.target.value)}
-                    placeholder="e.g. Michelin Pilot Sport 5"
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F3F4F2] border border-black/8 text-sm text-[#111315] focus:outline-none focus:ring-2 focus:ring-[#111315]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-[#5E646A] mb-1">
-                    Notes (optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={carouselNotes}
-                    onChange={(e) => setCarouselNotes(e.target.value)}
-                    placeholder="e.g. Car Speed quote · Includes balancing"
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F3F4F2] border border-black/8 text-sm text-[#111315] focus:outline-none focus:ring-2 focus:ring-[#111315]"
-                  />
-                </div>
-
-                {carouselFormError && (
-                  <p className="text-xs text-[#991B1B] bg-red-50 border border-red-200 rounded-xl px-3 py-2">
-                    {carouselFormError}
-                  </p>
-                )}
-
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={savingCarouselTyre}
-                  className="w-full h-12 shrink-0 rounded-2xl bg-[#111315] text-white text-sm font-semibold hover:bg-black/85 transition-colors cursor-pointer disabled:opacity-50"
-                >
-                  {savingCarouselTyre ? 'Saving...' : 'Add to carousel'}
-                </button>
-              </motion.form>
-            ) : (
-              <motion.form
-                role="dialog"
-                aria-modal="true"
-                aria-label="Log tyre purchase"
-                initial={{ y: -24, opacity: 0, scale: 0.98 }}
-                animate={{ y: 0, opacity: 1, scale: 1 }}
-                exit={{ y: -20, opacity: 0, scale: 0.98 }}
-                transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                onClick={(e) => e.stopPropagation()}
-                onSubmit={handleSubmit}
-                className="w-full max-w-md h-[calc(100dvh-4.15rem-env(safe-area-inset-top))] bg-white rounded-t-3xl rounded-b-none px-5 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-3 shadow-2xl overflow-y-auto flex flex-col justify-between"
-              >
-                <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setAddMode('choose')}
-                      aria-label="Back to options"
-                      className="w-9 h-9 rounded-full bg-[#F3F4F2] flex items-center justify-center text-[#111315] hover:bg-[#E7E9E5] cursor-pointer"
-                    >
-                      <ArrowLeft className="w-4 h-4" />
-                    </button>
-                    <div>
-                      <h3 className="font-display text-lg font-semibold text-[#111315]">
-                        Log tyre purchase
-                      </h3>
-                      <p className="text-xs text-[#5E646A]">
-                        {car.displayTitle} ({car.trim})
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onCloseAddModal}
-                    aria-label="Close modal"
-                    className="w-10 h-10 rounded-full bg-[#F3F4F2] flex items-center justify-center text-[#111315] cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Entry Mode Segmented Control: Enter details vs Paste text */}
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#F3F4F2] border border-black/6">
-                  <button
-                    type="button"
-                    onClick={() => setEntryMode('details')}
-                    className={`h-9 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                      entryMode === 'details'
-                        ? 'bg-white text-[#111315] shadow-sm'
-                        : 'text-[#5E646A] hover:text-[#111315]'
-                    }`}
-                  >
-                    Enter details
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEntryMode('paste')}
-                    className={`h-9 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                      entryMode === 'paste'
-                        ? 'bg-white text-[#111315] shadow-sm'
-                        : 'text-[#5E646A] hover:text-[#111315]'
-                    }`}
-                  >
-                    <ClipboardPaste className="w-3.5 h-3.5" />
-                    <span>Paste text</span>
-                  </button>
-                </div>
-
-                {entryMode === 'paste' ? (
-                  <div className="space-y-3">
-                    <label className="block">
-                      <span className="text-xs font-medium text-[#5E646A]">
-                        Paste receipt, booking, or WhatsApp quote
-                      </span>
-                      <textarea
-                        rows={7}
-                        autoFocus
-                        value={pasteText}
-                        onPaste={handlePasteClip}
-                        onChange={(e) => setPasteText(e.target.value)}
-                        placeholder={`Paste details here...\ne.g.\nDate: 21 Aug 2026\nPosition: Front (2 tyres)\nWorkshop: Car Speed Auto Service\nTyre make and model: Prinx Aquila REV\nTyre size: 225/40R18 92Y\nTotal: RM567.50`}
-                        className="mt-1.5 w-full p-3 rounded-2xl bg-[#F3F4F2] border border-black/8 text-xs text-[#111315] leading-relaxed resize-none focus:outline-none focus:ring-2 focus:ring-[#111315]"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => applyParsedText(pasteText)}
-                      disabled={!pasteText.trim()}
-                      className="w-full h-12 rounded-2xl bg-[#111315] text-white text-sm font-semibold hover:bg-black/85 disabled:opacity-40 transition-colors cursor-pointer"
-                    >
-                      Fill details from text
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    {parsedSuccess && (
-                      <div className="px-3 py-2 rounded-xl bg-[#F3F4F2] border border-black/7 flex items-center gap-2 text-xs font-medium text-[#111315]">
-                        <Check className="w-3.5 h-3.5 shrink-0" />
-                        <span>Details filled from pasted text — review and save</span>
+                        <input
+                          ref={carouselFileInputRef}
+                          type="file"
+                          accept="image/png"
+                          onChange={handleCarouselPngUpload}
+                          className="hidden"
+                        />
                       </div>
-                    )}
-
-                    <div>
-                      <span className="text-xs font-medium text-[#5E646A] block mb-2">
-                        Which tyres were replaced?
-                      </span>
+                      {carouselImageFileName && (
+                        <p className="mb-2 text-[11px] font-mono text-[#5E646A] truncate px-0.5">
+                          Linked cutout: {carouselImageFileName}
+                        </p>
+                      )}
                       <div className="grid grid-cols-4 gap-2">
-                        {TYRE_CORNERS.map((corner) => {
-                          const selected = corners.includes(corner);
+                        {WHEEL_STYLE_OPTIONS.map((opt) => {
+                          const selected =
+                            !carouselImageFileName && carouselWheelKey === opt.key;
                           return (
                             <button
-                              key={corner}
+                              key={opt.key}
                               type="button"
-                              onClick={() => toggleCorner(corner)}
-                              className={`h-11 rounded-xl font-mono text-xs font-semibold border transition-colors cursor-pointer ${
+                              onClick={() => {
+                                setCarouselWheelKey(opt.key);
+                                setCarouselImageFileName(undefined);
+                                setCarouselImageUrl(undefined);
+                              }}
+                              className={`p-1.5 rounded-2xl flex flex-col items-center gap-1 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 ${
                                 selected
-                                  ? 'bg-[#111315] text-white border-[#111315]'
-                                  : 'bg-[#F3F4F2] text-[#5E646A] border-black/8 hover:text-[#111315]'
+                                  ? 'bg-gradient-to-b from-white/95 to-[#ECEEEB]/90 shadow-[inset_0_1px_2px_rgba(255,255,255,0.98),0_4px_12px_rgba(17,19,21,0.12)]'
+                                  : `${GLASS_WELL_CLASS} opacity-80 hover:opacity-100 hover:from-[#CFD3CE]/58 hover:to-white/72`
                               }`}
                             >
-                              {corner}
+                              <img
+                                src={opt.src}
+                                alt={opt.label}
+                                referrerPolicy="no-referrer"
+                                className="w-10 h-10 object-contain"
+                              />
+                              <span
+                                className={`text-[10px] whitespace-nowrap ${
+                                  selected
+                                    ? 'font-semibold text-[#111315]'
+                                    : 'font-medium text-[#5E646A]'
+                                }`}
+                              >
+                                {opt.label}
+                              </span>
                             </button>
                           );
                         })}
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
+                    {/* Front / Back / Front & Back Axle Selector */}
+                    <div>
+                      <span className="text-[11px] font-medium text-[#5E646A] px-0.5 block mb-1">
+                        Axle
+                      </span>
+                      <div className={`grid grid-cols-3 gap-1 p-1 rounded-2xl ${GLASS_WELL_CLASS}`}>
+                        {(['Front', 'Back', 'Front & Back'] as TyreAxle[]).map((option) => {
+                          const active = carouselAxle === option;
+                          return (
+                            <button
+                              key={option}
+                              type="button"
+                              onClick={() => handleCarouselAxleChange(option)}
+                              className={`min-h-[36px] px-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                                active
+                                  ? 'bg-[#111315] text-white shadow-[0_3px_10px_rgba(17,19,21,0.18)]'
+                                  : 'text-[#5E646A] hover:text-[#111315]'
+                              }`}
+                            >
+                              {option}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
                       <div>
-                        <span className="text-xs font-medium text-[#5E646A]">Purchase date</span>
-                        <ArcDatePicker
-                          label="Purchase date"
-                          value={date}
-                          onChange={setDate}
+                        <span className="text-[11px] font-medium text-[#5E646A] px-0.5 block">
+                          Tyre size
+                        </span>
+                        <ArcSelectPicker
+                          label="Tyre size"
+                          value={carouselTyreSize}
+                          onChange={setCarouselTyreSize}
+                          mono
+                          options={sizingOptions.map((size) => ({
+                            value: size,
+                            label: size,
+                          }))}
+                          buttonClassName={`mt-1 w-full h-10 px-3 rounded-xl ${GLASS_WELL_CLASS} font-mono text-xs text-[#111315] flex items-center justify-between gap-2 hover:from-[#CFD3CE]/58 hover:to-white/72 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 transition-all cursor-pointer`}
                         />
                       </div>
+
                       <label className="block">
-                        <span className="text-xs font-medium text-[#5E646A]">Total cost (RM)</span>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          required
-                          placeholder="567.50"
-                          value={totalCost}
-                          onChange={(e) => setTotalCost(e.target.value)}
-                          className="mt-1 w-full h-11 px-3 rounded-xl bg-[#F3F4F2] border border-black/8 text-sm font-mono font-semibold tabular-nums text-[#111315]"
-                        />
+                        <span className="text-[11px] font-medium text-[#5E646A] px-0.5 block">
+                          Price per tyre
+                        </span>
+                        <div className="mt-1 relative flex items-center">
+                          <span className="absolute left-3 z-10 text-xs font-mono font-semibold text-[#5E646A] pointer-events-none">
+                            RM
+                          </span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            required
+                            min="0"
+                            step="0.01"
+                            value={carouselPrice}
+                            onChange={(e) => setCarouselPrice(e.target.value)}
+                            placeholder="259"
+                            className={`w-full h-10 pl-9 pr-3 rounded-xl ${GLASS_WELL_CLASS} font-mono text-xs font-semibold tabular-nums text-[#111315] placeholder:text-[#7E848A] hover:from-[#CFD3CE]/58 hover:to-white/72 focus:from-[#E5E7E4]/75 focus:to-white/85 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 transition-all`}
+                          />
+                        </div>
                       </label>
                     </div>
 
                     <div>
-                      <label className="block">
-                        <span className="text-xs font-medium text-[#5E646A]">
-                          Garage / Workshop
-                        </span>
-                        {garageOptions.length > 0 && (
-                          <select
-                            value={useCustomGarage ? '__new__' : vendor}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              if (val === '__new__') {
-                                setUseCustomGarage(true);
-                                setVendor('');
-                              } else {
-                                setUseCustomGarage(false);
-                                setVendor(val);
-                              }
-                            }}
-                            className="mt-1 w-full h-11 px-3 rounded-xl bg-[#F3F4F2] border border-black/8 text-sm text-[#111315] focus:outline-none focus:ring-2 focus:ring-[#111315]"
-                          >
-                            {garageOptions.map((garageName) => (
-                              <option key={garageName} value={garageName}>
-                                {garageName}
-                              </option>
-                            ))}
-                            <option value="__new__">+ Enter new garage...</option>
-                          </select>
-                        )}
+                      <label className="text-[11px] font-medium text-[#5E646A] px-0.5 block">
+                        Tyre name
                       </label>
-                      {(useCustomGarage || garageOptions.length === 0) && (
-                        <input
-                          type="text"
-                          required
-                          autoFocus={useCustomGarage && garageOptions.length > 0}
-                          placeholder="Enter new garage name..."
-                          value={vendor}
-                          onChange={(e) => setVendor(e.target.value)}
-                          className="mt-2 w-full h-11 px-3 rounded-xl bg-[#F3F4F2] border border-black/8 text-sm text-[#111315] focus:outline-none focus:ring-2 focus:ring-[#111315]"
-                        />
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <label className="block">
-                        <span className="text-xs font-medium text-[#5E646A]">Tyre brand & model</span>
-                        <input
-                          type="text"
-                          required
-                          placeholder="Prinx Aquila REV"
-                          value={brandModel}
-                          onChange={(e) => setBrandModel(e.target.value)}
-                          className="mt-1 w-full h-11 px-3 rounded-xl bg-[#F3F4F2] border border-black/8 text-sm text-[#111315]"
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="text-xs font-medium text-[#5E646A]">Tyre sizing</span>
-                        <select
-                          required
-                          value={tyreSize}
-                          onChange={(e) => setTyreSize(e.target.value)}
-                          className="mt-1 w-full h-11 px-3 rounded-xl bg-[#F3F4F2] border border-black/8 text-sm font-mono text-[#111315]"
-                        >
-                          {sizingOptions.map((size) => (
-                            <option key={size} value={size}>
-                              {size}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-
-                    <label className="block">
-                      <span className="text-xs font-medium text-[#5E646A]">Notes (optional)</span>
                       <input
                         type="text"
-                        placeholder="Includes alignment & balancing"
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        className="mt-1 w-full h-11 px-3 rounded-xl bg-[#F3F4F2] border border-black/8 text-sm text-[#111315]"
+                        required
+                        value={carouselBrandModel}
+                        onChange={(e) => setCarouselBrandModel(e.target.value)}
+                        placeholder="e.g. Michelin Pilot Sport 5"
+                        className={`mt-1 w-full h-10 px-3 rounded-xl ${GLASS_WELL_CLASS} text-xs text-[#111315] placeholder:text-[#7E848A] hover:from-[#CFD3CE]/58 hover:to-white/72 focus:from-[#E5E7E4]/75 focus:to-white/85 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 transition-all`}
                       />
-                    </label>
-                  </>
-                )}
-                </div>
+                    </div>
 
-                {entryMode === 'details' && (
-                  <button
-                    type="submit"
-                    className="w-full h-12 shrink-0 rounded-2xl bg-[#111315] text-white text-sm font-semibold hover:bg-black/85 transition-colors cursor-pointer"
+                    <input
+                      type="text"
+                      value={carouselNotes}
+                      onChange={(e) => setCarouselNotes(e.target.value)}
+                      placeholder="Notes (optional · e.g. Car Speed quote)"
+                      className={`w-full h-10 px-3 rounded-xl ${GLASS_WELL_CLASS} text-xs text-[#111315] placeholder:text-[#7E848A] hover:from-[#CFD3CE]/58 hover:to-white/72 focus:from-[#E5E7E4]/75 focus:to-white/85 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 transition-all`}
+                    />
+
+                    {carouselFormError && (
+                      <p className="text-xs text-[#991B1B] bg-red-50/85 rounded-xl px-3 py-2">
+                        {carouselFormError}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={savingCarouselTyre}
+                      className="w-full h-11 rounded-full bg-[#111315] text-white text-[13px] font-semibold flex items-center justify-center gap-2 shadow-[0_8px_22px_rgba(17,19,21,0.18)] hover:bg-black/85 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>{savingCarouselTyre ? 'Saving...' : 'Add Tyres'}</span>
+                    </button>
+                  </motion.form>
+                ) : (
+                  <motion.form
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Log tyre purchase"
+                    initial={
+                      prefersReduced
+                        ? { opacity: 0 }
+                        : { y: 26, opacity: 0, scale: 0.98 }
+                    }
+                    animate={{
+                      y: 0,
+                      opacity: 1,
+                      scale: 1,
+                      transition: {
+                        duration: prefersReduced ? 0.12 : 0.3,
+                        ease: [0.22, 1, 0.36, 1],
+                      },
+                    }}
+                    exit={
+                      prefersReduced
+                        ? { opacity: 0 }
+                        : {
+                            y: 20,
+                            opacity: 0,
+                            scale: 0.98,
+                            transition: {
+                              duration: 0.18,
+                              ease: [0.4, 0, 1, 1],
+                            },
+                          }
+                    }
+                    onClick={(e) => e.stopPropagation()}
+                    onSubmit={handleSubmit}
+                    className="w-full max-w-[396px] rounded-[28px] p-4 bg-gradient-to-b from-white/82 via-[#F2F3F0]/74 to-[#E7E9E6]/70 backdrop-blur-2xl shadow-[0_20px_50px_rgba(17,19,21,0.16),inset_0_1.5px_1.5px_rgba(255,255,255,0.95),inset_0_-1px_2px_rgba(17,19,21,0.05)] max-h-[86dvh] overflow-y-auto no-scrollbar space-y-3"
                   >
-                    Save purchase log
-                  </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setAddMode('choose')}
+                        aria-label="Back to options"
+                        className={GLASS_ICON_BTN_CLASS}
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                      </button>
+
+                      <div className="flex items-center gap-2">
+                        <CircleDollarSign
+                          className="w-[18px] h-[18px] text-[#111315]"
+                          strokeWidth={1.75}
+                        />
+                        <h3 className="font-display text-[16px] font-semibold tracking-tight text-[#111315]">
+                          Log Purchase
+                        </h3>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={onCloseAddModal}
+                        aria-label="Close modal"
+                        className={GLASS_ICON_BTN_CLASS}
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {/* Entry Mode Segmented Control: Enter details vs Paste text */}
+                    <div className={`grid grid-cols-2 gap-1 p-1 rounded-2xl ${GLASS_WELL_CLASS}`}>
+                      <button
+                        type="button"
+                        onClick={() => setEntryMode('details')}
+                        className={`h-9 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                          entryMode === 'details'
+                            ? 'bg-white/90 text-[#111315] shadow-[0_2px_8px_rgba(17,19,21,0.08)]'
+                            : 'text-[#5E646A] hover:text-[#111315]'
+                        }`}
+                      >
+                        Enter details
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEntryMode('paste')}
+                        className={`h-9 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                          entryMode === 'paste'
+                            ? 'bg-white/90 text-[#111315] shadow-[0_2px_8px_rgba(17,19,21,0.08)]'
+                            : 'text-[#5E646A] hover:text-[#111315]'
+                        }`}
+                      >
+                        <ClipboardPaste className="w-3.5 h-3.5" />
+                        <span>Paste text</span>
+                      </button>
+                    </div>
+
+                    {entryMode === 'paste' ? (
+                      <div className="space-y-3">
+                        <label className="block">
+                          <span className="text-[11px] font-medium text-[#5E646A] px-0.5 block">
+                            Paste receipt, booking, or WhatsApp quote
+                          </span>
+                          <textarea
+                            rows={7}
+                            autoFocus
+                            value={pasteText}
+                            onPaste={handlePasteClip}
+                            onChange={(e) => setPasteText(e.target.value)}
+                            placeholder={`Paste details here...\ne.g.\nDate: 21 Aug 2026\nPosition: Front (2 tyres)\nWorkshop: Car Speed Auto Service\nTyre make and model: Prinx Aquila REV\nTyre size: 225/40R18 92Y\nTotal: RM567.50`}
+                            className={`mt-1.5 w-full p-3 rounded-2xl ${GLASS_WELL_CLASS} text-xs text-[#111315] placeholder:text-[#7E848A] leading-relaxed resize-none hover:from-[#CFD3CE]/58 hover:to-white/72 focus:from-[#E5E7E4]/75 focus:to-white/85 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 transition-all`}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => applyParsedText(pasteText)}
+                          disabled={!pasteText.trim()}
+                          className="w-full h-11 rounded-full bg-[#111315] text-white text-[13px] font-semibold shadow-[0_8px_22px_rgba(17,19,21,0.18)] hover:bg-black/85 disabled:opacity-40 transition-all cursor-pointer"
+                        >
+                          Fill details from text
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        {parsedSuccess && (
+                          <div className="px-3 py-2 rounded-xl bg-white/65 shadow-[inset_0_1px_1.5px_rgba(255,255,255,0.9)] flex items-center gap-2 text-xs font-medium text-[#111315]">
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                            <span>Details filled from pasted text — review and save</span>
+                          </div>
+                        )}
+
+                        <div>
+                          <span className="text-[11px] font-medium text-[#5E646A] px-0.5 block mb-1.5">
+                            Tyres replaced
+                          </span>
+                          <div className="grid grid-cols-4 gap-2">
+                            {TYRE_CORNERS.map((corner) => {
+                              const selected = corners.includes(corner);
+                              return (
+                                <button
+                                  key={corner}
+                                  type="button"
+                                  onClick={() => toggleCorner(corner)}
+                                  className={`h-9 rounded-xl font-mono text-xs font-semibold transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 ${
+                                    selected
+                                      ? 'bg-[#111315] text-white shadow-[0_4px_12px_rgba(17,19,21,0.2)]'
+                                      : `${GLASS_WELL_CLASS} text-[#5E646A] hover:from-[#CFD3CE]/58 hover:to-white/72 hover:text-[#111315]`
+                                  }`}
+                                >
+                                  {corner}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <span className="text-[11px] font-medium text-[#5E646A] px-0.5 block">
+                              Date
+                            </span>
+                            <ArcDatePicker
+                              label="Purchase date"
+                              value={date}
+                              onChange={setDate}
+                              buttonClassName={`mt-1 w-full h-10 px-3 rounded-xl ${GLASS_WELL_CLASS} text-xs font-mono text-[#111315] flex items-center justify-between gap-1.5 hover:from-[#CFD3CE]/58 hover:to-white/72 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 transition-all cursor-pointer`}
+                            />
+                          </div>
+
+                          <label className="block">
+                            <span className="text-[11px] font-medium text-[#5E646A] px-0.5 block">
+                              Total cost
+                            </span>
+                            <div className="mt-1 relative flex items-center">
+                              <span className="absolute left-3 z-10 text-xs font-mono font-semibold text-[#5E646A] pointer-events-none">
+                                RM
+                              </span>
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                min={0}
+                                step="0.01"
+                                required
+                                placeholder="567.50"
+                                value={totalCost}
+                                onChange={(e) => setTotalCost(e.target.value)}
+                                className={`w-full h-10 pl-9 pr-3 rounded-xl ${GLASS_WELL_CLASS} text-xs font-mono font-semibold tabular-nums text-[#111315] placeholder:text-[#7E848A] hover:from-[#CFD3CE]/58 hover:to-white/72 focus:from-[#E5E7E4]/75 focus:to-white/85 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 transition-all`}
+                              />
+                            </div>
+                          </label>
+                        </div>
+
+                        <div>
+                          <span className="text-[11px] font-medium text-[#5E646A] px-0.5 block">
+                            Garage / Workshop
+                          </span>
+                          {garageOptions.length > 0 && (
+                            <ArcSelectPicker
+                              label="Garage / Workshop"
+                              value={useCustomGarage ? '__new__' : vendor}
+                              onChange={(val) => {
+                                if (val === '__new__') {
+                                  setUseCustomGarage(true);
+                                  setVendor('');
+                                } else {
+                                  setUseCustomGarage(false);
+                                  setVendor(val);
+                                }
+                              }}
+                              options={[
+                                ...garageOptions.map((garageName) => ({
+                                  value: garageName,
+                                  label: garageName,
+                                })),
+                                {
+                                  value: '__new__',
+                                  label: 'Enter new garage...',
+                                  isAction: true,
+                                },
+                              ]}
+                              buttonClassName={`mt-1 w-full h-10 px-3 rounded-xl ${GLASS_WELL_CLASS} text-xs text-[#111315] flex items-center justify-between gap-2 hover:from-[#CFD3CE]/58 hover:to-white/72 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 transition-all cursor-pointer`}
+                            />
+                          )}
+                          {(useCustomGarage || garageOptions.length === 0) && (
+                            <input
+                              type="text"
+                              required
+                              autoFocus={useCustomGarage && garageOptions.length > 0}
+                              placeholder="Enter new garage name..."
+                              value={vendor}
+                              onChange={(e) => setVendor(e.target.value)}
+                              className={`mt-2 w-full h-10 px-3 rounded-xl ${GLASS_WELL_CLASS} text-xs text-[#111315] placeholder:text-[#7E848A] hover:from-[#CFD3CE]/58 hover:to-white/72 focus:from-[#E5E7E4]/75 focus:to-white/85 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 transition-all`}
+                            />
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <label className="block">
+                            <span className="text-[11px] font-medium text-[#5E646A] px-0.5 block">
+                              Tyre brand & model
+                            </span>
+                            <input
+                              type="text"
+                              required
+                              placeholder="Prinx Aquila REV"
+                              value={brandModel}
+                              onChange={(e) => setBrandModel(e.target.value)}
+                              className={`mt-1 w-full h-10 px-3 rounded-xl ${GLASS_WELL_CLASS} text-xs text-[#111315] placeholder:text-[#7E848A] hover:from-[#CFD3CE]/58 hover:to-white/72 focus:from-[#E5E7E4]/75 focus:to-white/85 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 transition-all`}
+                            />
+                          </label>
+                          <div>
+                            <span className="text-[11px] font-medium text-[#5E646A] px-0.5 block">
+                              Tyre sizing
+                            </span>
+                            <ArcSelectPicker
+                              label="Tyre sizing"
+                              value={tyreSize}
+                              onChange={setTyreSize}
+                              mono
+                              options={sizingOptions.map((size) => ({
+                                value: size,
+                                label: size,
+                              }))}
+                              buttonClassName={`mt-1 w-full h-10 px-3 rounded-xl ${GLASS_WELL_CLASS} text-xs font-mono text-[#111315] flex items-center justify-between gap-2 hover:from-[#CFD3CE]/58 hover:to-white/72 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 transition-all cursor-pointer`}
+                            />
+                          </div>
+                        </div>
+
+                        <input
+                          type="text"
+                          placeholder="Notes (optional · e.g. alignment & balancing)"
+                          value={notes}
+                          onChange={(e) => setNotes(e.target.value)}
+                          className={`w-full h-10 px-3 rounded-xl ${GLASS_WELL_CLASS} text-xs text-[#111315] placeholder:text-[#7E848A] hover:from-[#CFD3CE]/58 hover:to-white/72 focus:from-[#E5E7E4]/75 focus:to-white/85 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 transition-all`}
+                        />
+
+                        <button
+                          type="submit"
+                          className="w-full h-11 rounded-full bg-[#111315] text-white text-[13px] font-semibold flex items-center justify-center gap-2 shadow-[0_8px_22px_rgba(17,19,21,0.18)] hover:bg-black/85 active:scale-[0.99] transition-all cursor-pointer"
+                        >
+                          <Check className="w-4 h-4" />
+                          <span>Save Purchase</span>
+                        </button>
+                      </>
+                    )}
+                  </motion.form>
                 )}
-              </motion.form>
-            )}
               </motion.div>
             )}
           </AnimatePresence>,

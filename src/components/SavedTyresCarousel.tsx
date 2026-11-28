@@ -18,6 +18,7 @@ import {
   buildCanonicalTyreImageFileName,
   uploadCustomTyrePngToFirebaseStorage,
 } from '../services/garageFirestore';
+import { ArcSelectPicker } from './ArcSelectPicker';
 
 const PRESET_SPORT_5SPOKE = '/assets/tyres/preset-sport-5spoke.png';
 const PRESET_MESH_SPLIT = '/assets/tyres/preset-mesh-split.png';
@@ -1384,23 +1385,19 @@ export function SavedTyresCarousel({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-[#5E646A] mb-1">
+                  <span className="block text-xs font-medium text-[#5E646A] mb-1">
                     Tyre size
-                  </label>
-                  <select
-                    required
+                  </span>
+                  <ArcSelectPicker
+                    label="Tyre size"
                     value={tyreSize}
-                    onChange={(e) => setTyreSize(e.target.value)}
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F3F4F2] border border-black/8 font-mono text-xs text-[#111315] focus:outline-none focus:ring-2 focus:ring-[#111315]"
-                  >
-                    {Array.from(
+                    onChange={setTyreSize}
+                    mono
+                    options={Array.from(
                       new Set([...getCarTyreSizingOptions(car), ...(tyreSize ? [tyreSize] : [])])
-                    ).map((size) => (
-                      <option key={size} value={size}>
-                        {size}
-                      </option>
-                    ))}
-                  </select>
+                    ).map((size) => ({ value: size, label: size }))}
+                    buttonClassName="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[#F3F4F2] border border-black/8 font-mono text-xs text-[#111315] flex items-center justify-between gap-2 hover:border-black/20 focus:outline-none focus:ring-2 focus:ring-[#111315] transition-colors cursor-pointer"
+                  />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-[#5E646A] mb-1">

@@ -776,6 +776,12 @@ export function CarBirdsEyeView({
         y: '0%',
       };
 
+  const baseCarScale = car.id === 'fortuner' ? 0.9 : 1;
+  const roofCarScale = car.id === 'fortuner' ? 0.72 : 0.76;
+  const innerCarScale = isZoomed ? 1 : roofSelected ? roofCarScale : baseCarScale;
+  const widthFactor = car.id === 'fortuner' ? 1.07 : 1;
+  const baseCarScaleX = baseCarScale * widthFactor;
+
   const recentReadings = zoomedCorner
     ? car.pressureLogs.slice(0, 3).map((entry) => {
         const isLow = entry.lowTyre?.corner === zoomedCorner;
@@ -826,8 +832,9 @@ export function CarBirdsEyeView({
         >
           <motion.div
             animate={{
-              scale: roofSelected && !isZoomed ? 0.76 : 1,
-              y: roofSelected && !isZoomed ? (car.id === 'slk250' ? '-4.5%' : '2%') : '0%',
+              scaleX: innerCarScale * widthFactor,
+              scaleY: innerCarScale,
+              y: roofSelected && !isZoomed ? (car.id === 'slk250' ? '-4.5%' : '1.5%') : '0%',
             }}
             transition={{ type: 'spring', stiffness: 280, damping: 28 }}
             className="relative w-full h-full flex items-center justify-center origin-center will-change-transform"
@@ -1078,7 +1085,7 @@ export function CarBirdsEyeView({
                   exit={{ opacity: 0, y: 2 }}
                   transition={{ duration: 0.18 }}
                   style={{
-                    top: car.id === 'slk250' ? '5%' : '6%',
+                    top: car.id === 'slk250' ? '1.5%' : '7.5%',
                     left: '50%',
                   }}
                   className="absolute -translate-x-1/2 -translate-y-1/2 z-10 text-center w-max pointer-events-none"
@@ -1196,8 +1203,8 @@ export function CarBirdsEyeView({
                   exit={{ opacity: 0, x: -3, y: -2 }}
                   transition={{ duration: 0.18 }}
                   style={{
-                    top: '87%',
-                    left: 'calc(74% + 10px)',
+                    top: car.id === 'fortuner' ? '96%' : '87%',
+                    left: car.id === 'fortuner' ? 'calc(74% + 8px)' : 'calc(74% + 10px)',
                   }}
                   className="absolute -translate-y-1/2 z-10 text-left w-max max-w-[125px] sm:max-w-[175px]"
                 >
@@ -1264,10 +1271,18 @@ export function CarBirdsEyeView({
                 }}
                 transition={{ duration: 0.16 }}
                 style={{
-                  top: `${activeSpot.topPct}%`,
+                  top: `${50 + (activeSpot.topPct - 50) * baseCarScale}%`,
                   ...(activeSpot.corner === 'FL' || activeSpot.corner === 'RL'
-                    ? { right: `calc(${100 - activeSpot.leftPct}% + 22px)` }
-                    : { left: `calc(${activeSpot.leftPct}% + 22px)` }),
+                    ? {
+                        right: `calc(${
+                          100 - (50 + (activeSpot.leftPct - 50) * baseCarScaleX)
+                        }% + 20px)`,
+                      }
+                    : {
+                        left: `calc(${
+                          50 + (activeSpot.leftPct - 50) * baseCarScaleX
+                        }% + 20px)`,
+                      }),
                 }}
                 className={`absolute -translate-y-1/2 z-10 w-max max-w-[116px] sm:max-w-[185px] space-y-0.5 cursor-pointer focus:outline-none ${
                   activeSpot.corner === 'FL' || activeSpot.corner === 'RL'

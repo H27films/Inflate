@@ -1,7 +1,15 @@
-import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Check, ChevronDown, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, Plus } from 'lucide-react';
 
 export interface ArcSelectOption {
   value: string;
@@ -20,6 +28,14 @@ interface ArcSelectPickerProps {
   mono?: boolean;
 }
 
+interface DropdownPosition {
+  left: number;
+  width: number;
+  top?: number;
+  bottom?: number;
+  placement: 'bottom' | 'top';
+}
+
 export const ArcSelectPicker: React.FC<ArcSelectPickerProps> = ({
   value,
   options,
@@ -30,9 +46,13 @@ export const ArcSelectPicker: React.FC<ArcSelectPickerProps> = ({
   ariaLabel,
   mono = false,
 }) => {
-  const headingId = useId();
+  const listboxId = useId();
   const prefersReducedMotion = useReducedMotion();
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
   const [isOpen, setIsOpen] = useState(false);
+  const [position, setPosition] = useState<DropdownPosition | null>(null);
 
   const selectedOption = useMemo(
     () => options.find((opt) => opt.value === value),
@@ -41,13 +61,58 @@ export const ArcSelectPicker: React.FC<ArcSelectPickerProps> = ({
 
   const displayLabel = selectedOption?.label ?? (value || placeholder);
 
-  const openPicker = useCallback(() => {
-    setIsOpen(true);
-  }, []);
+  const updatePosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+
+    const rect = trigger.getBoundingClientRect();
+    const viewportW = window.innerWidth;
+    const viewportH = window.innerHeight;
+    const margin = 12;
+
+    const minMenuWidth = mono ? 176 : 200;
+    const desiredWidth = Math.min(Math.max(rect.width, minMenuWidth), viewportW - margin * 2);
+    const left = Math.max(margin, Math.min(rect.left, viewportW - desiredWidth - margin));
+
+    const spaceBelow = viewportH - rect.bottom - margin;
+    const spaceAbove = rect.top - margin;
+    const estimatedHeight = Math.min(options.length * 40 + 16, 232);
+    const openUpward = spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
+
+    if (openUpward) {
+      setPosition({
+        left,
+        width: desiredWidth,
+        bottom: viewportH - rect.top + 6,
+        placement: 'top',
+      });
+    } else {
+      setPosition({
+        left,
+        width: desiredWidth,
+        top: rect.bottom + 6,
+        placement: 'bottom',
+      });
+    }
+  }, [mono, options.length]);
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    updatePosition();
+  }, [isOpen, updatePosition]);
 
   const closePicker = useCallback(() => {
     setIsOpen(false);
   }, []);
+
+  const togglePicker = useCallback(() => {
+    setIsOpen((prev) => {
+      if (!prev) {
+        updatePosition();
+      }
+      return !prev;
+    });
+  }, [updatePosition]);
 
   const handleSelect = useCallback(
     (nextValue: string) => {
@@ -59,23 +124,45 @@ export const ArcSelectPicker: React.FC<ArcSelectPickerProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         closePicker();
       }
     };
+
+    const onViewportChange = (e: Event) => {
+      if (
+        e.type === 'scroll' &&
+        menuRef.current &&
+        e.target instanceof Node &&
+        menuRef.current.contains(e.target)
+      ) {
+        return;
+      }
+      updatePosition();
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closePicker, isOpen]);
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('scroll', onViewportChange, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('scroll', onViewportChange, true);
+    };
+  }, [closePicker, isOpen, updatePosition]);
 
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
-        onClick={openPicker}
+        onClick={togglePicker}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
+        aria-controls={isOpen ? listboxId : undefined}
         aria-label={
           ariaLabel || (label ? `${label}: ${displayLabel}` : `Select: ${displayLabel}`)
         }
@@ -89,33 +176,38 @@ export const ArcSelectPicker: React.FC<ArcSelectPickerProps> = ({
         <span className={`truncate font-medium ${mono ? 'tabular-nums' : ''}`}>
           {displayLabel}
         </span>
-        <ChevronDown className="w-3.5 h-3.5 text-[#5E646A] shrink-0" />
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-[#5E646A] shrink-0 transition-transform duration-150 ${
+            isOpen ? 'rotate-180' : ''
+          }`}
+        />
       </button>
 
       {typeof document !== 'undefined' &&
         createPortal(
           <AnimatePresence>
-            {isOpen && (
-              <motion.div
-                key="compact-select-picker-backdrop"
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby={headingId}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.14 }}
+            {isOpen && position && (
+              <div
+                key="anchored-select-layer"
                 onClick={(e) => {
                   e.stopPropagation();
                   closePicker();
                 }}
-                className="fixed inset-0 z-[80] flex items-center justify-center px-4 py-6 bg-[#111315]/28 backdrop-blur-[3px]"
+                className="fixed inset-0 z-[80]"
               >
                 <motion.div
+                  ref={menuRef}
+                  id={listboxId}
+                  role="listbox"
+                  aria-label={label || 'Options'}
                   initial={
                     prefersReducedMotion
                       ? { opacity: 0 }
-                      : { opacity: 0, scale: 0.96, y: 6 }
+                      : {
+                          opacity: 0,
+                          scale: 0.97,
+                          y: position.placement === 'top' ? 4 : -4,
+                        }
                   }
                   animate={
                     prefersReducedMotion
@@ -125,35 +217,26 @@ export const ArcSelectPicker: React.FC<ArcSelectPickerProps> = ({
                   exit={
                     prefersReducedMotion
                       ? { opacity: 0 }
-                      : { opacity: 0, scale: 0.96, y: 6 }
+                      : {
+                          opacity: 0,
+                          scale: 0.97,
+                          y: position.placement === 'top' ? 4 : -4,
+                        }
                   }
-                  transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                  transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-[312px] rounded-2xl bg-[#F2F1EE] text-[#111315] p-3.5 border border-black/8 shadow-[0_18px_42px_rgba(17,19,21,0.18)] select-none"
+                  style={{
+                    position: 'fixed',
+                    left: position.left,
+                    width: position.width,
+                    ...(position.top !== undefined ? { top: position.top } : {}),
+                    ...(position.bottom !== undefined ? { bottom: position.bottom } : {}),
+                    transformOrigin:
+                      position.placement === 'top' ? 'bottom center' : 'top center',
+                  }}
+                  className="rounded-2xl bg-[#F2F1EE] text-[#111315] p-1.5 border border-black/8 shadow-[0_14px_32px_rgba(17,19,21,0.16)] select-none"
                 >
-                  <div className="flex items-center justify-between gap-2 pb-2.5">
-                    <span
-                      id={headingId}
-                      className="px-1 font-display text-[15px] font-medium tracking-tight text-[#111315] truncate"
-                    >
-                      {label || 'Select option'}
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={closePicker}
-                      aria-label="Close selector"
-                      className="w-7 h-7 rounded-lg bg-white/85 hover:bg-white text-[#111315] shadow-[0_1px_2px_rgba(17,19,21,0.04)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  <div
-                    role="listbox"
-                    aria-labelledby={headingId}
-                    className="space-y-1.5 max-h-[52dvh] overflow-y-auto no-scrollbar"
-                  >
+                  <div className="space-y-1 max-h-[220px] overflow-y-auto no-scrollbar">
                     {options.map((opt) => {
                       const isSelected = opt.value === value;
                       return (
@@ -163,32 +246,32 @@ export const ArcSelectPicker: React.FC<ArcSelectPickerProps> = ({
                           role="option"
                           aria-selected={isSelected}
                           onClick={() => handleSelect(opt.value)}
-                          className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-[10px] flex items-center justify-between gap-2.5 text-left transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315] ${
+                          className={`w-full min-h-[36px] px-2.5 py-1.5 rounded-[9px] flex items-center justify-between gap-2 text-left transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315] ${
                             isSelected
-                              ? 'bg-[#191A1C] text-white shadow-[0_4px_10px_rgba(17,19,21,0.2)]'
+                              ? 'bg-[#191A1C] text-white shadow-[0_2px_6px_rgba(17,19,21,0.18)]'
                               : opt.isAction
-                                ? 'bg-white/65 text-[#111315] hover:bg-white shadow-[0_1px_2px_rgba(17,19,21,0.03)] active:scale-[0.985]'
+                                ? 'bg-white/70 text-[#111315] hover:bg-white shadow-[0_1px_2px_rgba(17,19,21,0.03)] active:scale-[0.985]'
                                 : 'bg-white text-[#111315] hover:bg-white/80 shadow-[0_1px_2px_rgba(17,19,21,0.03)] active:scale-[0.985]'
                           }`}
                         >
                           <span
-                            className={`text-[13px] leading-snug ${
+                            className={`text-[12px] leading-tight truncate ${
                               opt.isAction ? 'font-semibold' : 'font-medium'
                             } ${mono && !opt.isAction ? 'font-mono tabular-nums' : ''}`}
                           >
                             {opt.label}
                           </span>
                           {isSelected ? (
-                            <Check className="w-3.5 h-3.5 text-white shrink-0" />
+                            <Check className="w-3 h-3 text-white shrink-0" />
                           ) : opt.isAction ? (
-                            <Plus className="w-3.5 h-3.5 text-[#5E646A] shrink-0" />
+                            <Plus className="w-3 h-3 text-[#5E646A] shrink-0" />
                           ) : null}
                         </button>
                       );
                     })}
                   </div>
                 </motion.div>
-              </motion.div>
+              </div>
             )}
           </AnimatePresence>,
           document.body

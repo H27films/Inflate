@@ -1,7 +1,7 @@
-import { Home, MapPinPlus } from 'lucide-react';
+import { Home, MapPinPlus, Wrench } from 'lucide-react';
 import { motion } from 'motion/react';
 
-export type ActiveTab = 'garage' | 'purchases';
+export type ActiveTab = 'garage' | 'purchases' | 'repairs';
 
 interface BottomNavProps {
   activeTab: ActiveTab;
@@ -76,6 +76,7 @@ export function BottomNav({
 }: BottomNavProps) {
   const isGarage = activeTab === 'garage';
   const isPurchases = activeTab === 'purchases';
+  const isRepairs = activeTab === 'repairs';
   const renderBackdrop = showBackdrop ?? (lightSurface || isPurchases);
 
   return (
@@ -159,6 +160,41 @@ export function BottomNav({
               className="text-[13px] font-medium tracking-tight text-white whitespace-nowrap"
             >
               Past
+            </motion.span>
+          )}
+        </motion.button>
+
+        <motion.button
+          layout
+          type="button"
+          onClick={() => onSelectTab('repairs')}
+          aria-label="Repairs"
+          aria-current={isRepairs ? 'page' : undefined}
+          transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+          className={`h-11 rounded-full flex items-center cursor-pointer transition-colors ${
+            isRepairs
+              ? 'bg-[#111315] text-white p-1 pr-4 gap-2.5 shadow-[0_2px_8px_rgba(17,19,21,0.16)]'
+              : 'w-11 justify-center bg-white text-[#111315] hover:bg-white/90 shadow-[0_1px_3px_rgba(17,19,21,0.06)]'
+          }`}
+        >
+          <span
+            className={`rounded-full flex items-center justify-center shrink-0 transition-colors ${
+              isRepairs ? 'w-9 h-9 bg-white text-[#111315]' : 'w-full h-full'
+            }`}
+          >
+            <Wrench
+              className="w-[17px] h-[17px]"
+              strokeWidth={isRepairs ? 2 : 1.75}
+            />
+          </span>
+          {isRepairs && (
+            <motion.span
+              initial={{ opacity: 0, x: -4 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.16 }}
+              className="text-[13px] font-medium tracking-tight text-white whitespace-nowrap"
+            >
+              Repairs
             </motion.span>
           )}
         </motion.button>

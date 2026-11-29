@@ -10,6 +10,7 @@ import {
   CORNER_LABELS,
   PressureLogEntry,
   PurchaseLogEntry,
+  RepairLogEntry,
   SavedTyreOption,
   TYRE_CORNERS,
   TyreContact,
@@ -28,22 +29,26 @@ import {
   addContactRecord,
   addPressureLogRecord,
   addPurchaseLogRecord,
+  addRepairLogRecord,
   addSavedTyreRecord,
   deleteCarWashLogRecord,
   deleteContactRecord,
   deletePressureLogRecord,
   deletePurchaseLogRecord,
+  deleteRepairLogRecord,
   deleteSavedTyreRecord,
   ensureUserGarageSeeded,
   subscribeToUserGarage,
   updateCarRenewalsRecord,
   updateContactRecord,
   updatePressureLogRecord,
+  updateRepairLogRecord,
   updateSavedTyreRecord,
 } from './services/garageFirestore';
 import { CarBirdsEyeView } from './components/CarBirdsEyeView';
 import { PressureLogSheet } from './components/PressureLogSheet';
 import { PurchasesView } from './components/PurchasesView';
+import { RepairsView } from './components/RepairsView';
 import { QuickLogModal, type LogModalStep } from './components/QuickLogModal';
 import { ActiveTab, BottomNav } from './components/BottomNav';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -74,6 +79,10 @@ export default function App() {
     slk250: [],
     fortuner: [],
   });
+  const [repairLogsByCar, setRepairLogsByCar] = useState<Record<CarId, RepairLogEntry[]>>({
+    slk250: [],
+    fortuner: [],
+  });
   const [savedTyresByCar, setSavedTyresByCar] = useState<Record<CarId, SavedTyreOption[]>>({
     slk250: [],
     fortuner: [],
@@ -87,9 +96,11 @@ export default function App() {
   const [selectedCorner, setSelectedCorner] = useState<TyreCorner | null>(null);
   const [logExpanded, setLogExpanded] = useState(false);
   const [purchasesExpanded, setPurchasesExpanded] = useState(false);
+  const [repairsExpanded, setRepairsExpanded] = useState(false);
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [logModalInitialStep, setLogModalInitialStep] = useState<LogModalStep>('choose');
   const [addPurchaseOpen, setAddPurchaseOpen] = useState(false);
+  const [addRepairOpen, setAddRepairOpen] = useState(false);
   const [shouldSkipBootSplash] = useState(() => {
     if (typeof window === 'undefined') return false;
     const now = Date.now();
@@ -167,6 +178,7 @@ export default function App() {
       setPressureLogsByCar({ slk250: [], fortuner: [] });
       setPurchaseLogsByCar({ slk250: [], fortuner: [] });
       setCarWashLogsByCar({ slk250: [], fortuner: [] });
+      setRepairLogsByCar({ slk250: [], fortuner: [] });
       setSavedTyresByCar({ slk250: [], fortuner: [] });
       setSavedTyresSynced(false);
       setSavedTyresRulesPending(false);
@@ -225,6 +237,9 @@ export default function App() {
       onCarWashLogs: (grouped) => {
         setCarWashLogsByCar(grouped);
       },
+      onRepairLogs: (grouped) => {
+        setRepairLogsByCar(grouped);
+      },
       onContacts: (list) => {
         setContacts(list);
         contactsLoaded = true;
@@ -282,6 +297,7 @@ export default function App() {
         pressureLogs: pressureLogsByCar[carId],
         purchaseLogs: purchaseLogsByCar[carId],
         carWashLogs: carWashLogsByCar[carId],
+        repairLogs: repairLogsByCar[carId],
         savedTyres: savedTyresSynced
           ? savedTyresByCar[carId]
           : savedTyresRulesPending
@@ -294,7 +310,7 @@ export default function App() {
       slk250: buildCar('slk250'),
       fortuner: buildCar('fortuner'),
     };
-  }, [carsMeta, pressureLogsByCar, purchaseLogsByCar, carWashLogsByCar, savedTyresByCar, savedTyresSynced, savedTyresRulesPending]);
+  }, [carsMeta, pressureLogsByCar, purchaseLogsByCar, carWashLogsByCar, repairLogsByCar, savedTyresByCar, savedTyresSynced, savedTyresRulesPending]);
 
   const handleGoogleSignIn = async () => {
     if (signingIn) return;
@@ -361,6 +377,7 @@ export default function App() {
 
   const handleSwapCar = () => {
     setAddPurchaseOpen(false);
+    setAddRepairOpen(false);
     setActiveCarId(otherCarId);
     setSelectedCorner(null);
   };
@@ -453,16 +470,28 @@ export default function App() {
     runFirestoreAction(deleteCarWashLogRecord(id));
   };
 
+  const handleAddRepairLog = (entry: Omit<RepairLogEntry, 'id'>) => {
+    runFirestoreAction(addRepairLogRecord(user.uid, activeCarId, entry));
+  };
+
+  const handleUpdateRepairLog = (id: string, entry: Omit<RepairLogEntry, 'id'>) => {
+    runFirestoreAction(updateRepairLogRecord(id, entry));
+  };
+
+  const handleDeleteRepairLog = (id: string) => {
+    runFirestoreAction(deleteRepairLogRecord(id));
+  };
+
   return (
       <div
         className={
-          activeTab === 'garage'
+          activeTab === 'garage' || activeTab === 'repairs'
             ? 'h-dvh overflow-hidden bg-[#F3F4F2] text-[#111315] flex flex-col'
             : 'min-h-dvh bg-[#F3F4F2] text-[#111315] flex flex-col'
         }
       >
         <OfflineIndicator />
-      {/* Top Bar: Left Add Purchase (on Purchases) or PWA Install (on Home) · Centered INFLATE · Top-Right Switch Cars */}
+      {/* Top Bar: Left Add Action (Purchases/Repairs) or PWA Install (Home) · Centered INFLATE · Top-Right Switch Cars */}
       <header
         className={`shrink-0 bg-[#F3F4F2] border-b border-black/6 pt-[calc(0.75rem+env(safe-area-inset-top))] ${
           addPurchaseOpen ? 'relative z-40' : 'z-20'
@@ -476,6 +505,16 @@ export default function App() {
               onClick={() => setAddPurchaseOpen((prev) => !prev)}
               aria-label="Add tyre purchase"
               title="Add tyre purchase"
+              className="absolute left-3.5 w-8 h-8 rounded-full bg-[#111315] text-white border border-black/8 shadow-[0_2px_8px_rgba(17,19,21,0.04)] hover:bg-black/85 active:scale-[0.96] transition-all flex items-center justify-center cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-white" />
+            </button>
+          ) : activeTab === 'repairs' ? (
+            <button
+              type="button"
+              onClick={() => setAddRepairOpen(true)}
+              aria-label="Add repair entry"
+              title="Add repair entry"
               className="absolute left-3.5 w-8 h-8 rounded-full bg-[#111315] text-white border border-black/8 shadow-[0_2px_8px_rgba(17,19,21,0.04)] hover:bg-black/85 active:scale-[0.96] transition-all flex items-center justify-center cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 text-white" />
@@ -542,6 +581,23 @@ export default function App() {
               onExpandedChange={setPurchasesExpanded}
             />
           </main>
+        </>
+      ) : activeTab === 'repairs' ? (
+        <>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-x-0 bottom-0 h-44 z-0 bg-gradient-to-b from-transparent via-[#E8EAE6]/75 to-[#D6DAD3]"
+          />
+          <RepairsView
+            car={carWithSortedLogs}
+            contacts={contacts}
+            addModalOpen={addRepairOpen}
+            onCloseAddModal={() => setAddRepairOpen(false)}
+            onAddRepair={handleAddRepairLog}
+            onUpdateRepair={handleUpdateRepairLog}
+            onDeleteRepair={handleDeleteRepairLog}
+            onExpandedChange={setRepairsExpanded}
+          />
         </>
       ) : (
         /* Single-page zero-scroll Home layout */
@@ -699,20 +755,28 @@ export default function App() {
         </>
       )}
 
-      {/* Sticky Bottom Navigation Bar: Home (Left) · Purchases (Middle) · Log (Right) */}
+      {/* Sticky Bottom Navigation Bar: Home · Past · Repairs · Log */}
       <BottomNav
         activeTab={activeTab}
         lightSurface={false}
-        showBackdrop={activeTab === 'purchases' ? purchasesExpanded : false}
+        showBackdrop={
+          activeTab === 'purchases'
+            ? purchasesExpanded
+            : activeTab === 'repairs'
+              ? repairsExpanded
+              : false
+        }
         onSelectTab={(tab) => {
           setLogExpanded(false);
           setLogModalOpen(false);
           setAddPurchaseOpen(false);
+          setAddRepairOpen(false);
           setActiveTab(tab);
         }}
         onOpenLog={() => {
           setLogExpanded(false);
           setAddPurchaseOpen(false);
+          setAddRepairOpen(false);
           setLogModalInitialStep('choose');
           setLogModalOpen((prev) => !prev);
         }}

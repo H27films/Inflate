@@ -251,6 +251,41 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidRepairArea(val) {
+      return val is string && (
+        val == 'service-center' ||
+        val == 'engine-bay' ||
+        val == 'front-bumper' ||
+        val == 'front-left' ||
+        val == 'front-right' ||
+        val == 'rear-left' ||
+        val == 'rear-right' ||
+        val == 'rear-trunk'
+      );
+    }
+
+    function isValidRepairLogDoc(data) {
+      return data.keys().hasAll([
+          'ownerId', 'carId', 'carDocId', 'date', 'area', 'headline', 'cost', 'garage', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'carId', 'carDocId', 'date', 'area', 'pinX', 'pinY', 'headline', 'cost', 'garage', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == request.auth.uid
+        && isValidCarKey(data.carId)
+        && isValidId(data.carDocId)
+        && isDateString(data.date)
+        && isValidRepairArea(data.area)
+        && (!('pinX' in data) || (data.pinX is number && data.pinX >= 0 && data.pinX <= 100))
+        && (!('pinY' in data) || (data.pinY is number && data.pinY >= 0 && data.pinY <= 100))
+        && data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 140
+        && data.cost is number && data.cost >= 0 && data.cost <= 1000000
+        && data.garage is string && data.garage.size() >= 1 && data.garage.size() <= 160
+        && isOptionalString(data, 'notes', 1500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ===============================================================
     // Collections
     // ===============================================================
@@ -392,6 +427,30 @@ service cloud.firestore {
           'date', 'price', 'location', 'updatedAt'
         ]);
       allow delete: if isValidId(washId) && isOwner(existing().ownerId);
+    }
+
+    match /repairLogs/{repairId} {
+      allow get: if isValidId(repairId) && isOwner(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(repairId)
+        && isValidRepairLogDoc(incoming())
+        && ownsParentCar(incoming().carDocId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(repairId)
+        && isOwner(existing().ownerId)
+        && isValidRepairLogDoc(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().carId == existing().carId
+        && incoming().carDocId == existing().carDocId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'date', 'area', 'pinX', 'pinY', 'headline', 'cost', 'garage', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(repairId) && isOwner(existing().ownerId);
     }
 
     // Default deny for everything else

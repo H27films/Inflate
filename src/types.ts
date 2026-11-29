@@ -52,6 +52,39 @@ export interface CarWashLogEntry {
   location: string;
 }
 
+export type RepairArea =
+  | 'service-center'
+  | 'engine-bay'
+  | 'front-bumper'
+  | 'front-left'
+  | 'front-right'
+  | 'rear-left'
+  | 'rear-right'
+  | 'rear-trunk';
+
+export const REPAIR_AREA_LABELS: Record<RepairArea, string> = {
+  'service-center': 'Servicing',
+  'engine-bay': 'Engine Bay',
+  'front-bumper': 'Front Bumper',
+  'front-left': 'Front Left',
+  'front-right': 'Front Right',
+  'rear-left': 'Rear Left',
+  'rear-right': 'Rear Right',
+  'rear-trunk': 'Rear / Exhaust',
+};
+
+export interface RepairLogEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  area: RepairArea;
+  pinX?: number;
+  pinY?: number;
+  headline: string;
+  cost: number;
+  garage: string;
+  notes?: string;
+}
+
 export interface CarRenewals {
   insurance: string; // YYYY-MM-DD
   cartax: string; // YYYY-MM-DD
@@ -101,6 +134,7 @@ export interface CarProfile {
   pressureLogs: PressureLogEntry[];
   purchaseLogs: PurchaseLogEntry[];
   carWashLogs?: CarWashLogEntry[];
+  repairLogs?: RepairLogEntry[];
   savedTyres?: SavedTyreOption[];
 }
 

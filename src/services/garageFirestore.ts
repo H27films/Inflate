@@ -24,6 +24,8 @@ import {
   CornerPressures,
   PressureLogEntry,
   PurchaseLogEntry,
+  RepairArea,
+  RepairLogEntry,
   SavedTyreOption,
   TYRE_CORNERS,
   TyreAxle,
@@ -286,6 +288,28 @@ function sanitizeAxle(val: unknown): TyreAxle {
   return 'Front';
 }
 
+const VALID_REPAIR_AREAS: RepairArea[] = [
+  'service-center',
+  'engine-bay',
+  'front-bumper',
+  'front-left',
+  'front-right',
+  'rear-left',
+  'rear-right',
+  'rear-trunk',
+];
+
+function sanitizeRepairArea(val: unknown): RepairArea {
+  return VALID_REPAIR_AREAS.includes(val as RepairArea)
+    ? (val as RepairArea)
+    : 'service-center';
+}
+
+function sanitizePinCoord(val: unknown): number | undefined {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
+  return Math.round(Math.max(0, Math.min(100, val)) * 10) / 10;
+}
+
 function resolveCanonicalTyreImageFileName(
   carId: CarId,
   axle: TyreAxle,
@@ -525,6 +549,7 @@ export interface GarageSubscriptionsCallbacks {
   onPressureLogs: (logsByCar: Record<CarId, PressureLogEntry[]>) => void;
   onPurchaseLogs: (purchasesByCar: Record<CarId, PurchaseLogEntry[]>) => void;
   onCarWashLogs?: (washesByCar: Record<CarId, CarWashLogEntry[]>) => void;
+  onRepairLogs?: (repairsByCar: Record<CarId, RepairLogEntry[]>) => void;
   onContacts: (contacts: TyreContact[]) => void;
   onSavedTyres?: (tyresByCar: Record<CarId, SavedTyreOption[]>, syncedFromDb: boolean) => void;
   onSavedTyresRulesPending?: (pending: boolean) => void;
@@ -770,6 +795,51 @@ export function subscribeToUserGarage(
     }
   );
 
+  const unsubRepairLogs = onSnapshot(
+    query(collection(db, 'repairLogs'), where('ownerId', '==', uid)),
+    (snap) => {
+      const grouped: Record<CarId, RepairLogEntry[]> = { slk250: [], fortuner: [] };
+      const sortMeta = new Map<string, number>();
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        const carId = d.carId as CarId;
+        if (carId !== 'slk250' && carId !== 'fortuner') return;
+        const createdMillis =
+          typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+        sortMeta.set(docSnap.id, createdMillis);
+        const pinX = sanitizePinCoord(d.pinX);
+        const pinY = sanitizePinCoord(d.pinY);
+        grouped[carId].push({
+          id: docSnap.id,
+          date: String(d.date),
+          area: sanitizeRepairArea(d.area),
+          ...(pinX !== undefined ? { pinX } : {}),
+          ...(pinY !== undefined ? { pinY } : {}),
+          headline: String(d.headline ?? 'Repair'),
+          cost: Number(d.cost ?? 0),
+          garage: String(d.garage ?? 'Workshop'),
+          ...(d.notes ? { notes: String(d.notes) } : {}),
+        });
+      });
+      const sortRepairs = (list: RepairLogEntry[]) =>
+        list.sort(
+          (a, b) =>
+            b.date.localeCompare(a.date) ||
+            (sortMeta.get(b.id) ?? 0) - (sortMeta.get(a.id) ?? 0)
+        );
+      sortRepairs(grouped.slk250);
+      sortRepairs(grouped.fortuner);
+      callbacks.onRepairLogs?.(grouped);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'repairLogs');
+      } catch (wrapped) {
+        callbacks.onError(wrapped as Error);
+      }
+    }
+  );
+
   return () => {
     unsubCars();
     unsubPressure();
@@ -777,6 +847,7 @@ export function subscribeToUserGarage(
     unsubContacts();
     unsubSavedTyres();
     unsubCarWashLogs();
+    unsubRepairLogs();
   };
 }
 
@@ -926,6 +997,91 @@ export async function deleteCarWashLogRecord(id: string): Promise<void> {
   const path = `carWashLogs/${id}`;
   try {
     await deleteDoc(doc(db, 'carWashLogs', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function addRepairLogRecord(
+  uid: string,
+  carId: CarId,
+  entry: Omit<RepairLogEntry, 'id'>
+): Promise<void> {
+  const id = makeDocId(uid, `rep-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  const path = `repairLogs/${id}`;
+  const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(entry.date)
+    ? entry.date
+    : new Date().toISOString().slice(0, 10);
+  const cleanArea = sanitizeRepairArea(entry.area);
+  const cleanPinX = sanitizePinCoord(entry.pinX);
+  const cleanPinY = sanitizePinCoord(entry.pinY);
+  const cleanHeadline = (entry.headline.trim() || 'Repair').slice(0, 140);
+  const cleanCost = Math.round(Math.max(0, Math.min(1000000, Number(entry.cost) || 0)) * 100) / 100;
+  const cleanGarage = (entry.garage.trim() || 'Workshop').slice(0, 160);
+  const cleanNotes = sanitizeOptionalString(entry.notes, 1500);
+
+  const payload: Record<string, unknown> = {
+    ownerId: uid,
+    carId,
+    carDocId: makeDocId(uid, carId),
+    date: cleanDate,
+    area: cleanArea,
+    headline: cleanHeadline,
+    cost: cleanCost,
+    garage: cleanGarage,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (cleanPinX !== undefined) payload.pinX = cleanPinX;
+  if (cleanPinY !== undefined) payload.pinY = cleanPinY;
+  if (cleanNotes) payload.notes = cleanNotes;
+
+  try {
+    await setDoc(doc(db, 'repairLogs', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateRepairLogRecord(
+  id: string,
+  entry: Omit<RepairLogEntry, 'id'>
+): Promise<void> {
+  const path = `repairLogs/${id}`;
+  const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(entry.date)
+    ? entry.date
+    : new Date().toISOString().slice(0, 10);
+  const cleanArea = sanitizeRepairArea(entry.area);
+  const cleanPinX = sanitizePinCoord(entry.pinX);
+  const cleanPinY = sanitizePinCoord(entry.pinY);
+  const cleanHeadline = (entry.headline.trim() || 'Repair').slice(0, 140);
+  const cleanCost = Math.round(Math.max(0, Math.min(1000000, Number(entry.cost) || 0)) * 100) / 100;
+  const cleanGarage = (entry.garage.trim() || 'Workshop').slice(0, 160);
+  const cleanNotes = sanitizeOptionalString(entry.notes, 1500);
+
+  const updates: Record<string, unknown | FieldValue> = {
+    date: cleanDate,
+    area: cleanArea,
+    pinX: cleanPinX ?? deleteField(),
+    pinY: cleanPinY ?? deleteField(),
+    headline: cleanHeadline,
+    cost: cleanCost,
+    garage: cleanGarage,
+    notes: cleanNotes ?? deleteField(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await updateDoc(doc(db, 'repairLogs', id), updates);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteRepairLogRecord(id: string): Promise<void> {
+  const path = `repairLogs/${id}`;
+  try {
+    await deleteDoc(doc(db, 'repairLogs', id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

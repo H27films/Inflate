@@ -430,6 +430,91 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "RepairLog": {
+      "title": "RepairLog",
+      "description": "A car-specific repair or servicing record with area/pin placement, headline, RM cost, garage, and detailed parts/prices notes.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the repair log owner."
+        },
+        "carId": {
+          "type": "string",
+          "enum": ["slk250", "fortuner"]
+        },
+        "carDocId": {
+          "type": "string",
+          "description": "Document ID of the parent car document in /cars."
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "description": "Repair or servicing date in YYYY-MM-DD format."
+        },
+        "area": {
+          "type": "string",
+          "enum": [
+            "service-center",
+            "engine-bay",
+            "front-bumper",
+            "front-left",
+            "front-right",
+            "rear-left",
+            "rear-right",
+            "rear-trunk"
+          ],
+          "description": "Area on the vehicle related to the repair (or service-center for center servicing)."
+        },
+        "pinX": {
+          "type": "number",
+          "description": "Optional horizontal percentage coordinate (0-100) on the top-down vehicle silhouette."
+        },
+        "pinY": {
+          "type": "number",
+          "description": "Optional vertical percentage coordinate (0-100) on the top-down vehicle silhouette."
+        },
+        "headline": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Short headline describing what the repair or service was."
+        },
+        "cost": {
+          "type": "number",
+          "description": "Total repair or service cost in RM."
+        },
+        "garage": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Garage or workshop that carried out the repair."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1500,
+          "description": "Detailed breakdown of parts replaced and individual prices."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "carId",
+        "carDocId",
+        "date",
+        "area",
+        "headline",
+        "cost",
+        "garage",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -456,6 +541,10 @@
     "/carWashLogs/{washId}": {
       "schema": { "$ref": "#/entities/CarWashLog" },
       "description": "Car wash log entries (date, RM price, location) owned by the authenticated user."
+    },
+    "/repairLogs/{repairId}": {
+      "schema": { "$ref": "#/entities/RepairLog" },
+      "description": "Car-specific repair and servicing records owned by the authenticated user."
     }
   }
 }

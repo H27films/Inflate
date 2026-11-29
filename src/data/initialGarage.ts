@@ -19,6 +19,12 @@ export const INITIAL_CONTACTS: TyreContact[] = [
     phone: '+60 3-8735 0008',
     notes: 'Taman Putra Kajang, 43000 Kajang',
   },
+  {
+    id: 'contact-4',
+    company: 'Lam Racing Auto Service',
+    phone: '03-8733 6666',
+    notes: 'Kajang, Selangor · Also known as Lam b Gate Garage',
+  },
 ];
 
 export const INITIAL_GARAGE: Record<CarId, CarProfile> = {
@@ -162,6 +168,68 @@ export const INITIAL_GARAGE: Record<CarId, CarProfile> = {
         wheelImageKey: 'turbine-dark',
       },
     ],
+    repairLogs: [
+      {
+        id: 'slk-rep-5',
+        date: '2026-09-14',
+        area: 'engine-bay',
+        pinX: 50,
+        pinY: 27,
+        headline: 'Workshop Items (Pending Part Names)',
+        cost: 428,
+        garage: 'Lam Racing Auto Service',
+        notes:
+          'Chat note (14/09/2026, 15:52 · Lam b Gate Garage)\nItem 1 (unnamed): RM380.00\nItem 2 (unnamed): RM48.00',
+      },
+      {
+        id: 'slk-rep-4',
+        date: '2026-01-08',
+        area: 'front-right',
+        pinX: 75,
+        pinY: 36,
+        headline: 'Battery, Door Lock, Lights & Rim Repair',
+        cost: 1948,
+        garage: 'Lam Racing Auto Service',
+        notes:
+          'Invoice I-2601-039\nBattery AGM (OEM): RM890.00\nHeadlamp bulb, left: RM68.00\nService door lock, right: RM350.00\nLabour, specialist door open: RM450.00\nSport rim repair, right: RM190.00\nSST 8% on labour: RM33.33',
+      },
+      {
+        id: 'slk-rep-3',
+        date: '2025-09-12',
+        area: 'service-center',
+        pinX: 50,
+        pinY: 52,
+        headline: 'Engine Oil Change',
+        cost: 671,
+        garage: 'Lam Racing Auto Service',
+        notes:
+          'Invoice I-2509-057\nCastrol Edge Fully Synthetic 5W40 4L (×2 cans): RM578.00\nOil filter: RM68.00\nLabour to change engine oil: RM25.00 (plus SST RM1.85)',
+      },
+      {
+        id: 'slk-rep-2',
+        date: '2024-07-09',
+        area: 'rear-right',
+        pinX: 75,
+        pinY: 74,
+        headline: 'Rear Brake Pads & Sensor',
+        cost: 460,
+        garage: 'Lam Racing Auto Service',
+        notes:
+          'Invoice I-2407-031\nBrake pad RR (OEM): RM350.00\nBrake pad sensor: RM90.00\nLabour: RM20.00 (plus SST RM1.48)',
+      },
+      {
+        id: 'slk-rep-1',
+        date: '2023-09-04',
+        area: 'service-center',
+        pinX: 50,
+        pinY: 52,
+        headline: 'Transmission & Engine Service',
+        cost: 1776,
+        garage: 'Lam Racing Auto Service',
+        notes:
+          'Invoice I-2309-007\nCastrol Edge Fully Synthetic 5W40 4L (×2 cans): RM578.00\nOil filter: RM68.00\nLabour to change engine oil: RM30.00\nTransmission filter: RM380.00\nTransmission oil pan gasket: RM90.00\nTransmission fluid 1L (×5 units): RM450.00\nLabour to change auto filter & auto fluid: RM180.00',
+      },
+    ],
   },
   fortuner: {
     id: 'fortuner',
@@ -245,6 +313,32 @@ export const INITIAL_GARAGE: Record<CarId, CarProfile> = {
         axle: 'Front & Back',
         tyreSize: '265/65 R17',
         wheelImageKey: 'turbine-dark',
+      },
+    ],
+    repairLogs: [
+      {
+        id: 'fort-rep-2',
+        date: '2026-01-10',
+        area: 'engine-bay',
+        pinX: 39,
+        pinY: 24,
+        headline: 'Air Conditioning Compressor',
+        cost: 950,
+        garage: 'Lam Racing Auto Service',
+        notes:
+          'Chat note (Lam b Gate Garage)\nAir conditioning compressor (used): RM950.00',
+      },
+      {
+        id: 'fort-rep-1',
+        date: '2025-03-13',
+        area: 'engine-bay',
+        pinX: 60,
+        pinY: 27,
+        headline: 'Century NS70L Battery',
+        cost: 350,
+        garage: 'Lam Racing Auto Service',
+        notes:
+          'Invoice 1-2503-081\nCentury NS70L battery (1-year warranty): RM350.00',
       },
     ],
   },

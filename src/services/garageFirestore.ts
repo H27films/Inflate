@@ -144,6 +144,7 @@ export async function ensureUserGarageSeeded(uid: string): Promise<void> {
       }
     }
     await seedSavedTyresIfEmpty(uid);
+    await seedInitialRepairsAndContactIfNeeded(uid);
     return;
   }
 
@@ -267,6 +268,125 @@ export async function ensureUserGarageSeeded(uid: string): Promise<void> {
   }
 
   await seedSavedTyresIfEmpty(uid);
+  await seedInitialRepairsAndContactIfNeeded(uid);
+}
+
+async function seedInitialRepairsAndContactIfNeeded(uid: string): Promise<void> {
+  const seedFlag = `inflate_seeded_repairs_lam_v1_${uid}`;
+  if (typeof window !== 'undefined' && window.localStorage.getItem(seedFlag) === '1') {
+    return;
+  }
+
+  let existingRepairsSnap;
+  try {
+    existingRepairsSnap = await getDocs(
+      query(collection(db, 'repairLogs'), where('ownerId', '==', uid))
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'repairLogs');
+  }
+
+  let existingContactsSnap;
+  try {
+    existingContactsSnap = await getDocs(
+      query(collection(db, 'contacts'), where('ownerId', '==', uid))
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'contacts');
+  }
+
+  const existingRepairIds = new Set(existingRepairsSnap.docs.map((d) => d.id));
+  const existingFingerprints = new Set(
+    existingRepairsSnap.docs.map((d) => {
+      const data = d.data();
+      return `${String(data.carId)}_${String(data.date)}_${Math.round(Number(data.cost) || 0)}`;
+    })
+  );
+
+  const hasLamContact = existingContactsSnap.docs.some((d) => {
+    const company = String(d.data().company ?? '').toLowerCase();
+    return company.includes('lam racing') || company.includes('lam b gate');
+  });
+
+  const batch = writeBatch(db);
+  let hasWrites = false;
+  const carIds: CarId[] = ['slk250', 'fortuner'];
+
+  for (const carId of carIds) {
+    const carDocId = makeDocId(uid, carId);
+    const starterRepairs = INITIAL_GARAGE[carId].repairLogs ?? [];
+    for (const repair of starterRepairs) {
+      const docId = makeDocId(uid, repair.id);
+      const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(repair.date)
+        ? repair.date
+        : new Date().toISOString().slice(0, 10);
+      const cleanCost = Math.round(Math.max(0, Math.min(1000000, Number(repair.cost) || 0)) * 100) / 100;
+      const fingerprint = `${carId}_${cleanDate}_${Math.round(cleanCost)}`;
+
+      if (existingRepairIds.has(docId) || existingFingerprints.has(fingerprint)) {
+        continue;
+      }
+
+      const cleanArea = sanitizeRepairArea(repair.area);
+      const cleanPinX = sanitizePinCoord(repair.pinX);
+      const cleanPinY = sanitizePinCoord(repair.pinY);
+      const cleanHeadline = (repair.headline.trim() || 'Repair').slice(0, 140);
+      const cleanGarage = (repair.garage.trim() || 'Workshop').slice(0, 160);
+      const cleanNotes = sanitizeOptionalString(repair.notes, 1500);
+
+      const payload: Record<string, unknown> = {
+        ownerId: uid,
+        carId,
+        carDocId,
+        date: cleanDate,
+        area: cleanArea,
+        headline: cleanHeadline,
+        cost: cleanCost,
+        garage: cleanGarage,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (cleanPinX !== undefined) payload.pinX = cleanPinX;
+      if (cleanPinY !== undefined) payload.pinY = cleanPinY;
+      if (cleanNotes) payload.notes = cleanNotes;
+
+      batch.set(doc(db, 'repairLogs', docId), payload);
+      hasWrites = true;
+    }
+  }
+
+  const lamStarterContact = INITIAL_CONTACTS.find((c) => c.id === 'contact-4');
+  if (
+    lamStarterContact &&
+    !hasLamContact &&
+    !existingContactsSnap.docs.some((d) => d.id === makeDocId(uid, lamStarterContact.id))
+  ) {
+    const contactRef = doc(db, 'contacts', makeDocId(uid, lamStarterContact.id));
+    const cleanPhone = sanitizeOptionalString(lamStarterContact.phone, 40);
+    const cleanNotes = sanitizeOptionalString(lamStarterContact.notes, 500);
+    const contactPayload: Record<string, unknown> = {
+      ownerId: uid,
+      company: lamStarterContact.company.slice(0, 160),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (cleanPhone) contactPayload.phone = cleanPhone;
+    if (cleanNotes) contactPayload.notes = cleanNotes;
+    batch.set(contactRef, contactPayload);
+    hasWrites = true;
+  }
+
+  if (hasWrites) {
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'repairLogs/contacts');
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(seedFlag, '1');
+  }
 }
 
 const VALID_WHEEL_KEYS: WheelImageKey[] = [

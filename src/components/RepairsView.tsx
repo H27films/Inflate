@@ -39,8 +39,9 @@ import {
   getTodayIso,
 } from '../data/initialGarage';
 import {
-  CAR_SOURCE_IMAGES,
-  getProcessedCarCutout,
+  FORTUNER_REPAIR_DRAWING_IMAGE,
+  FORTUNER_REPAIR_LAYERED_IMAGE,
+  FORTUNER_REPAIR_SEE_THROUGH_IMAGE,
   SLK_REPAIR_DRAWING_IMAGE,
   SLK_REPAIR_LAYERED_IMAGE,
   SLK_REPAIR_ROOF_DOWN_IMAGE,
@@ -60,13 +61,13 @@ interface RepairsViewProps {
   onExpandedChange?: (expanded: boolean) => void;
 }
 
-type SlkRepairViewMode = 1 | 2 | 3;
+type RepairViewMode = 1 | 2 | 3;
 
 const SLK_ROOF_DOWN_STORAGE_KEY = 'inflate_slk_roof_down';
-const SLK_REPAIR_MODE_STORAGE_KEY = 'inflate_slk_repair_mode';
+const REPAIR_MODE_STORAGE_KEY = 'inflate_repair_mode';
 const PREVIEW_LIMIT = 5;
 
-const LAYERED_AREA_COORDS: Record<RepairArea, { x: number; y: number }> = {
+const SLK_LAYERED_AREA_COORDS: Record<RepairArea, { x: number; y: number }> = {
   'service-center': { x: 54, y: 42 },
   'front-bumper': { x: 24, y: 37 },
   'engine-bay': { x: 37, y: 61 },
@@ -75,6 +76,17 @@ const LAYERED_AREA_COORDS: Record<RepairArea, { x: number; y: number }> = {
   'rear-left': { x: 75, y: 34 },
   'rear-right': { x: 80, y: 76 },
   'rear-trunk': { x: 81, y: 45 },
+};
+
+const FORTUNER_LAYERED_AREA_COORDS: Record<RepairArea, { x: number; y: number }> = {
+  'service-center': { x: 56, y: 42 },
+  'front-bumper': { x: 21, y: 39 },
+  'engine-bay': { x: 37, y: 58 },
+  'front-left': { x: 27, y: 78 },
+  'front-right': { x: 51, y: 72 },
+  'rear-left': { x: 78, y: 76 },
+  'rear-right': { x: 88, y: 70 },
+  'rear-trunk': { x: 85, y: 43 },
 };
 
 const GLASS_WELL_CLASS =
@@ -146,14 +158,15 @@ interface PositionedRepairPin {
  */
 function resolveSeparatedPins(
   repairs: RepairLogEntry[],
-  layeredMode = false
+  layeredCoords?: Record<RepairArea, { x: number; y: number }>
 ): PositionedRepairPin[] {
-  const areaTable = layeredMode ? LAYERED_AREA_COORDS : AREA_DEFAULT_COORDS;
-  const centerSpot = layeredMode ? LAYERED_AREA_COORDS['service-center'] : { x: 50, y: 52 };
+  const areaTable = layeredCoords ?? AREA_DEFAULT_COORDS;
+  const centerSpot = layeredCoords ? layeredCoords['service-center'] : { x: 50, y: 52 };
+  const isLayered = Boolean(layeredCoords);
   const nonService = repairs.filter((r) => r.area !== 'service-center');
   const nodes = nonService.map((entry, idx) => {
     const fallback = areaTable[entry.area] ?? { x: 50, y: 28 };
-    const useCustomCoords = !layeredMode && entry.pinX !== undefined && entry.pinY !== undefined;
+    const useCustomCoords = !isLayered && entry.pinX !== undefined && entry.pinY !== undefined;
     const baseX = useCustomCoords ? entry.pinX! : fallback.x;
     const baseY = useCustomCoords ? entry.pinY! : fallback.y;
     // Slight deterministic spiral nudge so identical raw coords break symmetry cleanly
@@ -224,7 +237,6 @@ export function RepairsView({
   onExpandedChange,
 }: RepairsViewProps) {
   const prefersReducedMotion = useReducedMotion();
-  const [cutoutUrls, setCutoutUrls] = useState<Partial<Record<CarProfile['id'], string>>>({});
   const [slkRoofDown, setSlkRoofDown] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -233,10 +245,13 @@ export function RepairsView({
       return false;
     }
   });
-  const [slkViewMode, setSlkViewMode] = useState<SlkRepairViewMode>(() => {
+  const [viewMode, setViewMode] = useState<RepairViewMode>(() => {
     if (typeof window === 'undefined') return 1;
     try {
-      const saved = Number(window.localStorage.getItem(SLK_REPAIR_MODE_STORAGE_KEY));
+      const saved = Number(
+        window.localStorage.getItem(REPAIR_MODE_STORAGE_KEY) ??
+          window.localStorage.getItem('inflate_slk_repair_mode')
+      );
       if (saved === 2 || saved === 3) return saved;
     } catch {
       // Ignore storage restrictions
@@ -244,9 +259,11 @@ export function RepairsView({
     return 1;
   });
 
-  const isLayeredSlkMode = car.id === 'slk250' && slkViewMode === 2;
-  const isDrawingSlkMode = car.id === 'slk250' && slkViewMode === 3;
-  const isInteractiveMapMode = !isDrawingSlkMode;
+  const isLayeredMode = viewMode === 2;
+  const isDrawingMode = viewMode === 3;
+  const isInteractiveMapMode = !isDrawingMode;
+  const activeLayeredCoords =
+    car.id === 'fortuner' ? FORTUNER_LAYERED_AREA_COORDS : SLK_LAYERED_AREA_COORDS;
 
   const toggleSlkRoofDown = () => {
     setSlkRoofDown((prev) => {
@@ -260,8 +277,8 @@ export function RepairsView({
     });
   };
 
-  const handleChangeSlkViewMode = (mode: SlkRepairViewMode) => {
-    setSlkViewMode(mode);
+  const handleChangeViewMode = (mode: RepairViewMode) => {
+    setViewMode(mode);
     if (mode === 3) {
       setSelectedRepairId(null);
       setServiceFocused(false);
@@ -269,7 +286,7 @@ export function RepairsView({
       setHoveredService(false);
     }
     try {
-      window.localStorage.setItem(SLK_REPAIR_MODE_STORAGE_KEY, String(mode));
+      window.localStorage.setItem(REPAIR_MODE_STORAGE_KEY, String(mode));
     } catch {
       // Ignore storage restrictions
     }
@@ -285,8 +302,8 @@ export function RepairsView({
     [repairs]
   );
   const positionedPins = useMemo(
-    () => resolveSeparatedPins(repairs, isLayeredSlkMode),
-    [repairs, isLayeredSlkMode]
+    () => resolveSeparatedPins(repairs, isLayeredMode ? activeLayeredCoords : undefined),
+    [activeLayeredCoords, isLayeredMode, repairs]
   );
 
   // Selection & hover preview state on interactive car
@@ -313,29 +330,23 @@ export function RepairsView({
   const [notes, setNotes] = useState('');
 
   useEffect(() => {
-    if (car.id === 'slk250') {
-      [
-        SLK_REPAIR_ROOF_UP_IMAGE,
-        SLK_REPAIR_ROOF_DOWN_IMAGE,
-        SLK_REPAIR_LAYERED_IMAGE,
-        SLK_REPAIR_DRAWING_IMAGE,
-      ].forEach((src) => {
-        const img = new Image();
-        img.src = src;
-      });
-      return;
-    }
-    let active = true;
-    getProcessedCarCutout(car.id)
-      .then((url) => {
-        if (active) {
-          setCutoutUrls((prev) => ({ ...prev, [car.id]: url }));
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
+    const sources =
+      car.id === 'slk250'
+        ? [
+            SLK_REPAIR_ROOF_UP_IMAGE,
+            SLK_REPAIR_ROOF_DOWN_IMAGE,
+            SLK_REPAIR_LAYERED_IMAGE,
+            SLK_REPAIR_DRAWING_IMAGE,
+          ]
+        : [
+            FORTUNER_REPAIR_SEE_THROUGH_IMAGE,
+            FORTUNER_REPAIR_LAYERED_IMAGE,
+            FORTUNER_REPAIR_DRAWING_IMAGE,
+          ];
+    sources.forEach((src) => {
+      const img = new Image();
+      img.src = src;
+    });
   }, [car.id]);
 
   // Reset per-car selection when switching vehicles
@@ -530,18 +541,25 @@ export function RepairsView({
   const activePinCoords = useMemo(() => {
     if (!selectedRepair || !isInteractiveMapMode) return null;
     if (selectedRepair.area === 'service-center' || isServiceDisplayed) {
-      return isLayeredSlkMode ? LAYERED_AREA_COORDS['service-center'] : { x: 50, y: 52 };
+      return isLayeredMode ? activeLayeredCoords['service-center'] : { x: 50, y: 52 };
     }
     const found = positionedPins.find((p) => p.entry.id === selectedRepair.id);
     if (found) return { x: found.x, y: found.y };
-    return (isLayeredSlkMode ? LAYERED_AREA_COORDS : AREA_DEFAULT_COORDS)[selectedRepair.area] ?? {
+    return (isLayeredMode ? activeLayeredCoords : AREA_DEFAULT_COORDS)[selectedRepair.area] ?? {
       x: 50,
       y: 28,
     };
-  }, [isInteractiveMapMode, isLayeredSlkMode, isServiceDisplayed, positionedPins, selectedRepair]);
+  }, [
+    activeLayeredCoords,
+    isInteractiveMapMode,
+    isLayeredMode,
+    isServiceDisplayed,
+    positionedPins,
+    selectedRepair,
+  ]);
 
-  const serviceCenterCoords = isLayeredSlkMode
-    ? LAYERED_AREA_COORDS['service-center']
+  const serviceCenterCoords = isLayeredMode
+    ? activeLayeredCoords['service-center']
     : { x: 50, y: 52 };
 
   const miniPinSrc =
@@ -549,20 +567,24 @@ export function RepairsView({
       ? slkRoofDown
         ? SLK_REPAIR_ROOF_DOWN_IMAGE
         : SLK_REPAIR_ROOF_UP_IMAGE
-      : cutoutUrls[car.id] ?? CAR_SOURCE_IMAGES[car.id];
+      : FORTUNER_REPAIR_SEE_THROUGH_IMAGE;
 
   const activeSrc =
     car.id === 'slk250'
-      ? slkViewMode === 3
+      ? viewMode === 3
         ? SLK_REPAIR_DRAWING_IMAGE
-        : slkViewMode === 2
+        : viewMode === 2
           ? SLK_REPAIR_LAYERED_IMAGE
           : slkRoofDown
             ? SLK_REPAIR_ROOF_DOWN_IMAGE
             : SLK_REPAIR_ROOF_UP_IMAGE
-      : cutoutUrls[car.id] ?? CAR_SOURCE_IMAGES[car.id];
-  const baseCarScale = car.id === 'fortuner' ? 0.9 : 1;
-  const widthFactor = car.id === 'fortuner' ? 1.07 : 1;
+      : viewMode === 3
+        ? FORTUNER_REPAIR_DRAWING_IMAGE
+        : viewMode === 2
+          ? FORTUNER_REPAIR_LAYERED_IMAGE
+          : FORTUNER_REPAIR_SEE_THROUGH_IMAGE;
+  const baseCarScale = car.id === 'fortuner' ? 0.94 : 1;
+  const widthFactor = 1;
 
   const hasMoreThanLimit = repairs.length > PREVIEW_LIMIT;
   const visibleRepairs =
@@ -1004,13 +1026,13 @@ export function RepairsView({
       {/* Top Section: Vehicle Title + Bird's-Eye Car + Repair Detail Box */}
       <section className="relative flex-1 min-h-0 px-4 flex flex-col justify-between gap-2 lg:gap-3">
         {/* Vehicle Header Row */}
-        <div className={`shrink-0 px-0.5 ${car.id === 'slk250' ? 'pr-10' : ''}`}>
+        <div className="shrink-0 px-0.5 pr-10">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <h1 className="font-display text-xl sm:text-2xl font-medium tracking-tight text-[#111315] leading-tight truncate">
                 {car.displayTitle}
               </h1>
-              {car.id === 'slk250' && slkViewMode === 1 && (
+              {car.id === 'slk250' && viewMode === 1 && (
                 <button
                   type="button"
                   onClick={toggleSlkRoofDown}
@@ -1036,63 +1058,48 @@ export function RepairsView({
                 </button>
               )}
             </div>
-            {car.id !== 'slk250' && (selectedRepair || isServiceDisplayed) && (
-              <span
-                className={`text-xs font-medium shrink-0 ${
-                  isServiceDisplayed || selectedRepair?.area === 'service-center'
-                    ? 'text-[#4E6A94]'
-                    : 'text-[#FF5A1F]'
-                }`}
-              >
-                {selectedRepair
-                  ? REPAIR_AREA_LABELS[selectedRepair.area]
-                  : 'Servicing'}
-              </span>
-            )}
           </div>
         </div>
 
-        {/* Vertical 1 / 2 / 3 View Mode Switcher on Right Side (Mercedes SLK) */}
-        {car.id === 'slk250' && (
-          <div
-            role="group"
-            aria-label="Mercedes repair view mode"
-            className="absolute top-0 right-4 z-30 inline-flex flex-col items-center p-0.5 rounded-full bg-gradient-to-b from-[#CFD3CE]/75 via-[#DDE0DC]/70 to-[#ECEDEA]/80 backdrop-blur-md shadow-[inset_0_1.5px_3px_rgba(17,19,21,0.09),inset_0_-1px_1.5px_rgba(255,255,255,0.92)]"
-          >
-            {([1, 2, 3] as const).map((mode) => {
-              const isActive = slkViewMode === mode;
-              return (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => handleChangeSlkViewMode(mode)}
-                  aria-label={
-                    mode === 1
-                      ? 'See-through top view'
-                      : mode === 2
-                        ? 'Layered exploded view'
-                        : 'Technical drawing view'
-                  }
-                  aria-pressed={isActive}
-                  className={`relative w-7 h-7 rounded-full text-[11px] font-mono font-semibold tabular-nums flex items-center justify-center transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 ${
-                    isActive
-                      ? 'text-[#111315]'
-                      : 'text-[#6A7077] hover:text-[#111315]'
-                  }`}
-                >
-                  {isActive && (
-                    <motion.span
-                      layoutId="slk-repair-mode-pill"
-                      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-                      className="absolute inset-0 rounded-full bg-gradient-to-b from-white to-[#F7F8F6] shadow-[0_2px_7px_rgba(17,19,21,0.12),inset_0_1px_1px_rgba(255,255,255,1)]"
-                    />
-                  )}
-                  <span className="relative z-10">{mode}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
+        {/* Vertical 1 / 2 / 3 View Mode Switcher on Right Side */}
+        <div
+          role="group"
+          aria-label={`${car.displayTitle} repair view mode`}
+          className="absolute top-0 right-4 z-30 inline-flex flex-col items-center p-0.5 rounded-full bg-gradient-to-b from-[#CFD3CE]/75 via-[#DDE0DC]/70 to-[#ECEDEA]/80 backdrop-blur-md shadow-[inset_0_1.5px_3px_rgba(17,19,21,0.09),inset_0_-1px_1.5px_rgba(255,255,255,0.92)]"
+        >
+          {([1, 2, 3] as const).map((mode) => {
+            const isActive = viewMode === mode;
+            return (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => handleChangeViewMode(mode)}
+                aria-label={
+                  mode === 1
+                    ? 'Top view'
+                    : mode === 2
+                      ? 'Layered exploded view'
+                      : 'Technical drawing view'
+                }
+                aria-pressed={isActive}
+                className={`relative w-7 h-7 rounded-full text-[11px] font-mono font-semibold tabular-nums flex items-center justify-center transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 ${
+                  isActive
+                    ? 'text-[#111315]'
+                    : 'text-[#6A7077] hover:text-[#111315]'
+                }`}
+              >
+                {isActive && (
+                  <motion.span
+                    layoutId="repair-mode-pill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                    className="absolute inset-0 rounded-full bg-gradient-to-b from-white to-[#F7F8F6] shadow-[0_2px_7px_rgba(17,19,21,0.12),inset_0_1px_1px_rgba(255,255,255,1)]"
+                  />
+                )}
+                <span className="relative z-10">{mode}</span>
+              </button>
+            );
+          })}
+        </div>
 
         {/* Bird's-Eye Car Image Container (matches Home outer/inner structure for identical sizing & centering) */}
         <div className="flex-1 min-h-[160px] max-h-[330px] md:max-h-[255px] lg:max-h-[310px] my-auto py-2 md:py-0 relative">
@@ -1105,18 +1112,21 @@ export function RepairsView({
                 exit={{ opacity: 0, scale: 0.96 }}
                 transition={{ type: 'spring', stiffness: 280, damping: 30 }}
                 className={`relative h-full max-w-full flex items-center justify-center origin-center will-change-transform ${
-                  isDrawingSlkMode
+                  isDrawingMode
                     ? 'w-full max-w-[390px]'
-                    : isLayeredSlkMode
-                      ? 'aspect-[626/1015]'
+                    : isLayeredMode
+                      ? car.id === 'fortuner'
+                        ? 'aspect-[688/1088]'
+                        : 'aspect-[626/1015]'
                       : 'aspect-[4/7]'
                 }`}
               >
                 {/* Scaled Car Cutout + Interactive Repair Pins */}
                 <motion.div
                   animate={{
-                    scaleX: isLayeredSlkMode || isDrawingSlkMode ? 1 : baseCarScale * widthFactor,
-                    scaleY: isLayeredSlkMode || isDrawingSlkMode ? 1 : baseCarScale,
+                    scaleX: isLayeredMode || isDrawingMode ? 1 : baseCarScale * widthFactor,
+                    scaleY: isLayeredMode || isDrawingMode ? 1 : baseCarScale,
+                    y: car.id === 'fortuner' && viewMode === 1 ? 6 : 0,
                   }}
                   transition={{ type: 'spring', stiffness: 280, damping: 28 }}
                   className="relative w-full h-full flex items-center justify-center origin-center will-change-transform"
@@ -1125,26 +1135,28 @@ export function RepairsView({
                     <motion.img
                       key={
                         car.id === 'slk250'
-                          ? slkViewMode === 3
+                          ? viewMode === 3
                             ? 'slk-repair-drawing'
-                            : slkViewMode === 2
+                            : viewMode === 2
                               ? 'slk-repair-layered'
                               : slkRoofDown
                                 ? 'slk-repair-open'
                                 : 'slk-repair-closed'
-                          : car.id
+                          : viewMode === 3
+                            ? 'fortuner-repair-drawing'
+                            : viewMode === 2
+                              ? 'fortuner-repair-layered'
+                              : 'fortuner-repair-top'
                       }
                       src={activeSrc}
                       alt={
-                        car.id === 'slk250'
-                          ? slkViewMode === 3
-                            ? `${car.displayTitle} technical drawing`
-                            : slkViewMode === 2
-                              ? `${car.displayTitle} layered exploded repair map`
-                              : `${car.displayTitle} top-down repair map${
-                                  slkRoofDown ? ' (roof down)' : ''
-                                }`
-                          : `${car.displayTitle} top-down repair map`
+                        viewMode === 3
+                          ? `${car.displayTitle} technical drawing`
+                          : viewMode === 2
+                            ? `${car.displayTitle} layered exploded repair map`
+                            : `${car.displayTitle} top-down repair map${
+                                car.id === 'slk250' && slkRoofDown ? ' (roof down)' : ''
+                              }`
                       }
                       referrerPolicy="no-referrer"
                       initial={prefersReducedMotion ? false : { opacity: 0.35, scale: 0.99 }}
@@ -1152,14 +1164,14 @@ export function RepairsView({
                       exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0.25, scale: 0.99 }}
                       transition={{ duration: 0.16, ease: 'easeOut' }}
                       className={`w-full h-full object-contain pointer-events-none ${
-                        isDrawingSlkMode
+                        isDrawingMode
                           ? ''
                           : 'drop-shadow-[0_10px_18px_rgba(17,19,21,0.12)]'
                       }`}
                     />
                   </AnimatePresence>
 
-                  {/* Interactive Background Deselect & Pins (Modes 1 & 2, and Fortuner) */}
+                  {/* Interactive Background Deselect & Pins (Modes 1 & 2) */}
                   {isInteractiveMapMode && (
                     <>
                       {(selectedRepairId || serviceFocused) && (

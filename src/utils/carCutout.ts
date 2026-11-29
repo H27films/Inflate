@@ -10,6 +10,9 @@ export const SLK_REPAIR_ROOF_UP_IMAGE = '/assets/aistudio/slk_repair_roof_up.png
 export const SLK_REPAIR_ROOF_DOWN_IMAGE = '/assets/aistudio/slk_repair_roof_down.png';
 export const SLK_REPAIR_LAYERED_IMAGE = '/assets/aistudio/slk_repair_layered.png';
 export const SLK_REPAIR_DRAWING_IMAGE = '/assets/aistudio/slk_repair_drawing.png';
+export const FORTUNER_REPAIR_SEE_THROUGH_IMAGE = '/assets/aistudio/fortuner_repair_see_through.png';
+export const FORTUNER_REPAIR_LAYERED_IMAGE = '/assets/aistudio/fortuner_repair_layered.png';
+export const FORTUNER_REPAIR_DRAWING_IMAGE = '/assets/aistudio/fortuner_repair_drawing.png';
 
 const processedCache = new Map<CarId, Promise<string>>();
 

@@ -393,6 +393,10 @@ export function RepairsView({
 
   const latestRepair = repairs[0] ?? null;
   const daysSinceLastRepair = latestRepair ? getDaysSince(latestRepair.date) : null;
+  const totalSpend = useMemo(
+    () => repairs.reduce((sum, r) => sum + (Number(r.cost) || 0), 0),
+    [repairs]
+  );
 
   const isServiceDisplayed = hoveredService || (!hoveredRepairId && serviceFocused);
 
@@ -1091,7 +1095,7 @@ export function RepairsView({
           </AnimatePresence>
         </div>
 
-        {/* Single Repair Detail Box Just Below the Car (shown only when hovering or pressing an area) */}
+        {/* Single Repair Detail Box Just Below the Car (default ALL REPAIRS summary; updates on hover or press) */}
         <div className="shrink-0 mt-auto md:mt-0 pb-1.5 md:pb-0 min-h-[82px] flex flex-col justify-end">
           <AnimatePresence mode="wait">
             {selectedRepair ? (
@@ -1191,7 +1195,35 @@ export function RepairsView({
                   <span>Log Service</span>
                 </button>
               </motion.div>
-            ) : null}
+            ) : (
+              <motion.div
+                key="all-repairs-summary"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 4 }}
+                transition={{ duration: 0.16 }}
+                className="px-3.5 py-2.5 rounded-2xl bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] font-semibold text-[#5E646A]">
+                    ALL REPAIRS
+                  </span>
+                  <span className="font-display text-[13px] font-semibold tracking-tight tabular-nums text-[#111315]">
+                    {repairs.length} {repairs.length === 1 ? 'entry' : 'entries'}
+                  </span>
+                </div>
+                <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                  <span className="font-display text-xl font-bold tabular-nums leading-none text-[#111315]">
+                    {formatRM(totalSpend)}
+                  </span>
+                  <span className="font-sans text-[11px] text-[#5E646A] truncate">
+                    {repairs.length > 0
+                      ? 'Tap marker or center for Servicing'
+                      : 'Tap + to log repair or servicing'}
+                  </span>
+                </div>
+              </motion.div>
+            )}
           </AnimatePresence>
         </div>
       </section>

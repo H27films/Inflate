@@ -1,4 +1,4 @@
-import { Home, MapPinPlus, Wrench } from 'lucide-react';
+import { Home, MapPinPlus } from 'lucide-react';
 import { motion } from 'motion/react';
 
 export type ActiveTab = 'garage' | 'purchases' | 'repairs';
@@ -63,6 +63,30 @@ function WheelIcon({
       <line x1="16.02" y1="13.25" x2="17.97" y2="17.1" strokeWidth={1.05} />
       <line x1="14.78" y1="13.25" x2="13.63" y2="17.1" strokeWidth={1.05} />
       <line x1="14.4" y1="11.52" x2="12.28" y2="10.05" strokeWidth={1.05} />
+    </svg>
+  );
+}
+
+function CarRepairIcon({
+  className = 'w-[21px] h-[21px]',
+}: {
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      {/* Front car silhouette arched cleanly over the horizontal wrench */}
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M6.4 2.4 C6.9 2.1 7.6 2.0 8.4 2.0 H15.6 C16.4 2.0 17.1 2.1 17.6 2.4 C18.2 2.8 18.7 3.7 19.3 6.2 L19.6 7.0 C20.3 6.9 20.9 7.0 21.3 7.2 C21.8 7.4 21.9 8.1 21.5 8.5 C21.2 8.8 20.7 8.9 20.3 8.9 C21.2 9.9 21.8 11.4 21.8 13.0 V13.7 C20.4 12.5 18.6 12.5 17.1 13.6 C16.2 14.3 15.4 14.7 14.4 14.7 H9.6 C8.6 14.7 7.8 14.3 6.9 13.6 C5.4 12.5 3.6 12.5 2.2 13.7 V13.0 C2.2 11.4 2.8 9.9 3.7 8.9 C3.3 8.9 2.8 8.8 2.5 8.5 C2.1 8.1 2.2 7.4 2.7 7.2 C3.1 7.0 3.7 6.9 4.4 7.0 L4.7 6.2 C5.3 3.7 5.8 2.8 6.4 2.4 Z M7.5 3.3 C7.0 3.3 6.7 3.7 6.4 4.7 L5.5 7.7 H18.5 L17.6 4.7 C17.3 3.7 17.0 3.3 16.5 3.3 H7.5 Z M4.6 10.2 C4.3 10.1 4.1 10.4 4.2 10.7 L4.6 11.5 C4.7 11.8 5.0 12.0 5.4 12.0 H7.4 C7.8 12.0 8.0 11.7 7.9 11.3 C7.8 11.0 7.5 10.8 7.1 10.7 L4.6 10.2 Z M19.4 10.2 L16.9 10.7 C16.5 10.8 16.2 11.0 16.1 11.3 C16.0 11.7 16.2 12.0 16.6 12.0 H18.6 C19.0 12.0 19.3 11.8 19.4 11.5 L19.8 10.7 C19.9 10.4 19.7 10.1 19.4 10.2 Z"
+      />
+      {/* Double-ended wrench nested below the front bumper */}
+      <path d="M5.0 14.4 C6.9 14.4 8.1 15.8 9.2 16.7 H14.8 C15.9 15.8 17.1 14.4 19.0 14.4 C20.4 14.4 21.8 15.0 22.5 15.7 Q19.2 16.3 19.2 18.1 Q19.2 19.9 22.5 20.5 C21.8 21.2 20.4 21.8 19.0 21.8 C17.1 21.8 15.9 20.4 14.8 19.5 H9.2 C8.1 20.4 6.9 21.8 5.0 21.8 C3.6 21.8 2.2 21.2 1.5 20.5 Q4.8 19.9 4.8 18.1 Q4.8 16.3 1.5 15.7 C2.2 15.0 3.6 14.4 5.0 14.4 Z" />
     </svg>
   );
 }
@@ -182,10 +206,7 @@ export function BottomNav({
               isRepairs ? 'w-9 h-9 bg-white text-[#111315]' : 'w-full h-full'
             }`}
           >
-            <Wrench
-              className="w-[17px] h-[17px]"
-              strokeWidth={isRepairs ? 2 : 1.75}
-            />
+            <CarRepairIcon className="w-[20px] h-[20px]" />
           </span>
           {isRepairs && (
             <motion.span

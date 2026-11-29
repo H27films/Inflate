@@ -311,6 +311,7 @@ export function RepairsView({
   const [serviceFocused, setServiceFocused] = useState(false);
   const [hoveredRepairId, setHoveredRepairId] = useState<string | null>(null);
   const [hoveredService, setHoveredService] = useState(false);
+  const [keepClipped, setKeepClipped] = useState(false);
 
   // Bottom Past Repairs sheet & Add/Edit form state
   const [sheetExpanded, setSheetExpanded] = useState(false);
@@ -499,16 +500,10 @@ export function RepairsView({
     [repairs]
   );
 
-  const isServiceDisplayed = hoveredService || (!hoveredRepairId && serviceFocused);
+  const isServiceLocked = serviceFocused;
 
-  // Active repair resolution (hover preview takes priority over locked selection)
-  const selectedRepair: RepairLogEntry | null = useMemo(() => {
-    if (hoveredRepairId) {
-      return repairs.find((r) => r.id === hoveredRepairId) ?? null;
-    }
-    if (hoveredService) {
-      return serviceRepairs[0] ?? null;
-    }
+  // Click-locked repair (drives the grey detail box & View 1 zoom; never changed by hover)
+  const lockedRepair: RepairLogEntry | null = useMemo(() => {
     if (selectedRepairId) {
       return repairs.find((r) => r.id === selectedRepairId) ?? null;
     }
@@ -516,20 +511,25 @@ export function RepairsView({
       return serviceRepairs[0];
     }
     return null;
-  }, [
-    hoveredRepairId,
-    hoveredService,
-    repairs,
-    selectedRepairId,
-    serviceFocused,
-    serviceRepairs,
-  ]);
+  }, [repairs, selectedRepairId, serviceFocused, serviceRepairs]);
+
+  // Hover preview or locked repair (drives the floating 3-row callout next to the car)
+  const isCalloutService = hoveredService || (!hoveredRepairId && serviceFocused);
+  const calloutRepair: RepairLogEntry | null = useMemo(() => {
+    if (hoveredRepairId) {
+      return repairs.find((r) => r.id === hoveredRepairId) ?? null;
+    }
+    if (hoveredService) {
+      return serviceRepairs[0] ?? null;
+    }
+    return lockedRepair;
+  }, [hoveredRepairId, hoveredService, lockedRepair, repairs, serviceRepairs]);
 
   const activeServiceIndex = useMemo(() => {
-    if (!isServiceDisplayed || serviceRepairs.length === 0) return -1;
-    if (!selectedRepair) return 0;
-    return serviceRepairs.findIndex((r) => r.id === selectedRepair.id);
-  }, [isServiceDisplayed, serviceRepairs, selectedRepair]);
+    if (!isServiceLocked || serviceRepairs.length === 0) return -1;
+    if (!lockedRepair) return 0;
+    return serviceRepairs.findIndex((r) => r.id === lockedRepair.id);
+  }, [isServiceLocked, serviceRepairs, lockedRepair]);
 
   const cycleServiceRepair = (delta: number) => {
     if (serviceRepairs.length <= 1) return;
@@ -538,29 +538,81 @@ export function RepairsView({
     setSelectedRepairId(serviceRepairs[nextIdx].id);
   };
 
-  const activePinCoords = useMemo(() => {
-    if (!selectedRepair || !isInteractiveMapMode) return null;
-    if (selectedRepair.area === 'service-center' || isServiceDisplayed) {
-      return isLayeredMode ? activeLayeredCoords['service-center'] : { x: 50, y: 52 };
-    }
-    const found = positionedPins.find((p) => p.entry.id === selectedRepair.id);
-    if (found) return { x: found.x, y: found.y };
-    return (isLayeredMode ? activeLayeredCoords : AREA_DEFAULT_COORDS)[selectedRepair.area] ?? {
-      x: 50,
-      y: 28,
-    };
-  }, [
-    activeLayeredCoords,
-    isInteractiveMapMode,
-    isLayeredMode,
-    isServiceDisplayed,
-    positionedPins,
-    selectedRepair,
-  ]);
-
   const serviceCenterCoords = isLayeredMode
     ? activeLayeredCoords['service-center']
     : { x: 50, y: 52 };
+
+  const resolveCoordsForRepair = (
+    entry: RepairLogEntry | null,
+    isService: boolean
+  ): { x: number; y: number } | null => {
+    if (!isInteractiveMapMode) return null;
+    if (isService || entry?.area === 'service-center') {
+      return serviceCenterCoords;
+    }
+    if (!entry) return null;
+    const found = positionedPins.find((p) => p.entry.id === entry.id);
+    if (found) return { x: found.x, y: found.y };
+    return (isLayeredMode ? activeLayeredCoords : AREA_DEFAULT_COORDS)[entry.area] ?? {
+      x: 50,
+      y: 28,
+    };
+  };
+
+  const calloutPinCoords = useMemo(
+    () => resolveCoordsForRepair(calloutRepair, isCalloutService),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeLayeredCoords, calloutRepair, isCalloutService, isInteractiveMapMode, isLayeredMode, positionedPins]
+  );
+
+  // View 1 zooms into the clicked repair/servicing area; View 2 does not zoom
+  const isView1Zoomed =
+    viewMode === 1 && (lockedRepair !== null || serviceFocused);
+
+  const zoomPinCoords = useMemo(() => {
+    if (!isView1Zoomed) return null;
+    return resolveCoordsForRepair(lockedRepair, serviceFocused);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isView1Zoomed, lockedRepair, positionedPins, serviceFocused]);
+
+  useEffect(() => {
+    if (isView1Zoomed) {
+      setKeepClipped(true);
+    }
+  }, [isView1Zoomed]);
+
+  const zoomMeta = useMemo(() => {
+    if (!isView1Zoomed || !zoomPinCoords) {
+      return {
+        scale: 1,
+        x: '0%',
+        y: '0%',
+        calloutSide: 'right' as const,
+        calloutTopPct: 50,
+      };
+    }
+    const zoomScale = 1.65;
+    const isLeftSide = zoomPinCoords.x < 45;
+    const isRightSide = zoomPinCoords.x > 55;
+    const zoomX = isLeftSide
+      ? clamp(-(zoomPinCoords.x - 50) * zoomScale + 32, 20, 72)
+      : isRightSide
+        ? clamp(-(zoomPinCoords.x - 50) * zoomScale - 32, -72, -20)
+        : -46;
+    const zoomY = clamp(-(zoomPinCoords.y - 50) * zoomScale, -38, 38);
+    const calloutTopPct = clamp(
+      50 + zoomY + (zoomPinCoords.y - 50) * zoomScale,
+      20,
+      80
+    );
+    return {
+      scale: zoomScale,
+      x: `${zoomX}%`,
+      y: `${zoomY}%`,
+      calloutSide: isLeftSide ? ('left' as const) : ('right' as const),
+      calloutTopPct,
+    };
+  }, [isView1Zoomed, zoomPinCoords]);
 
   const miniPinSrc =
     car.id === 'slk250'
@@ -591,8 +643,8 @@ export function RepairsView({
     showAllEntries || !hasMoreThanLimit ? repairs : repairs.slice(0, PREVIEW_LIMIT);
   const remainingCount = Math.max(0, repairs.length - PREVIEW_LIMIT);
 
-  const isCalloutLeft = activePinCoords ? activePinCoords.x < 50 : false;
-  const calloutTopPct = activePinCoords ? clamp(activePinCoords.y, 18, 82) : 52;
+  const isCalloutLeft = calloutPinCoords ? calloutPinCoords.x < 50 : false;
+  const calloutTopPct = calloutPinCoords ? clamp(calloutPinCoords.y, 18, 82) : 52;
 
   const expandedModal = (
     <AnimatePresence>
@@ -1103,15 +1155,41 @@ export function RepairsView({
 
         {/* Bird's-Eye Car Image Container (matches Home outer/inner structure for identical sizing & centering) */}
         <div className="flex-1 min-h-[160px] max-h-[330px] md:max-h-[255px] lg:max-h-[310px] my-auto py-2 md:py-0 relative">
-          <div className="w-full h-full flex items-center justify-center relative select-none">
+          <div
+            className={`w-full h-full flex items-center justify-center relative select-none ${
+              isView1Zoomed || keepClipped ? 'overflow-hidden rounded-2xl' : ''
+            }`}
+          >
+            {isInteractiveMapMode && (selectedRepairId || serviceFocused) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedRepairId(null);
+                  setServiceFocused(false);
+                  setHoveredRepairId(null);
+                  setHoveredService(false);
+                }}
+                aria-label="Clear selected repair"
+                className="absolute inset-0 z-0 cursor-pointer focus:outline-none"
+              />
+            )}
+
             <AnimatePresence mode="wait">
               <motion.div
                 key={car.id}
                 initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
+                animate={{
+                  opacity: 1,
+                  scale: zoomMeta.scale,
+                  x: zoomMeta.x,
+                  y: zoomMeta.y,
+                }}
                 exit={{ opacity: 0, scale: 0.96 }}
                 transition={{ type: 'spring', stiffness: 280, damping: 30 }}
-                className={`relative h-full max-w-full flex items-center justify-center origin-center will-change-transform ${
+                onAnimationComplete={() => {
+                  if (!isView1Zoomed) setKeepClipped(false);
+                }}
+                className={`pointer-events-none relative h-full max-w-full flex items-center justify-center origin-center will-change-transform ${
                   isDrawingMode
                     ? 'w-full max-w-[390px]'
                     : isLayeredMode
@@ -1124,12 +1202,21 @@ export function RepairsView({
                 {/* Scaled Car Cutout + Interactive Repair Pins */}
                 <motion.div
                   animate={{
-                    scaleX: isLayeredMode || isDrawingMode ? 1 : baseCarScale * widthFactor,
-                    scaleY: isLayeredMode || isDrawingMode ? 1 : baseCarScale,
-                    y: car.id === 'fortuner' && viewMode === 1 ? 6 : 0,
+                    scaleX:
+                      isLayeredMode || isDrawingMode || isView1Zoomed
+                        ? 1
+                        : baseCarScale * widthFactor,
+                    scaleY:
+                      isLayeredMode || isDrawingMode || isView1Zoomed
+                        ? 1
+                        : baseCarScale,
+                    y:
+                      car.id === 'fortuner' && viewMode === 1 && !isView1Zoomed
+                        ? 6
+                        : 0,
                   }}
                   transition={{ type: 'spring', stiffness: 280, damping: 28 }}
-                  className="relative w-full h-full flex items-center justify-center origin-center will-change-transform"
+                  className="pointer-events-none relative w-full h-full flex items-center justify-center origin-center will-change-transform"
                 >
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.img
@@ -1171,22 +1258,9 @@ export function RepairsView({
                     />
                   </AnimatePresence>
 
-                  {/* Interactive Background Deselect & Pins (Modes 1 & 2) */}
+                  {/* Interactive Pins (Modes 1 & 2) */}
                   {isInteractiveMapMode && (
                     <>
-                      {(selectedRepairId || serviceFocused) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedRepairId(null);
-                            setServiceFocused(false);
-                            setHoveredRepairId(null);
-                            setHoveredService(false);
-                          }}
-                          aria-label="Clear selected repair"
-                          className="absolute inset-0 z-0 cursor-pointer focus:outline-none"
-                        />
-                      )}
 
                       {/* Center Roof Servicing Hotspot (iconless; shows bluish circle on hover or press) */}
                       <button
@@ -1216,7 +1290,7 @@ export function RepairsView({
                           left: `${serviceCenterCoords.x}%`,
                           top: `${serviceCenterCoords.y}%`,
                         }}
-                        className="absolute -translate-x-1/2 -translate-y-1/2 z-10 w-14 h-20 flex items-center justify-center cursor-pointer focus:outline-none group"
+                        className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 z-10 w-14 h-20 flex items-center justify-center cursor-pointer focus:outline-none group"
                       >
                         <span
                           className={`w-10 h-10 rounded-full transition-all duration-150 ${
@@ -1229,13 +1303,8 @@ export function RepairsView({
 
                       {/* Non-Servicing Area Repair Pins (Collision-Separated) */}
                       {positionedPins.map(({ entry, x, y }) => {
-                        const isActive =
-                          hoveredRepairId === entry.id ||
-                          (!hoveredRepairId &&
-                            !hoveredService &&
-                            selectedRepair?.id === entry.id &&
-                            !serviceFocused);
                         const isSelected = selectedRepairId === entry.id && !serviceFocused;
+                        const isActive = hoveredRepairId === entry.id || isSelected;
                         return (
                           <button
                             key={entry.id}
@@ -1255,7 +1324,7 @@ export function RepairsView({
                             aria-label={`Select repair ${entry.headline}`}
                             aria-pressed={isSelected}
                             style={{ left: `${x}%`, top: `${y}%` }}
-                            className="absolute -translate-x-1/2 -translate-y-1/2 z-10 w-8 h-8 flex items-center justify-center cursor-pointer focus:outline-none group"
+                            className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 z-10 w-8 h-8 flex items-center justify-center cursor-pointer focus:outline-none group"
                           >
                             <span
                               className={`rounded-full transition-all duration-150 flex items-center justify-center ${
@@ -1271,11 +1340,11 @@ export function RepairsView({
                   )}
                 </motion.div>
 
-                {/* First-Click Floating 3-Row Callout Near Car (Headline / Cost / Date) */}
+                {/* Hover / Non-Zoomed Floating 2-Row Callout Near Car (Header + Price) */}
                 <AnimatePresence>
-                  {selectedRepair && activePinCoords && (
+                  {!isView1Zoomed && calloutRepair && calloutPinCoords && (
                     <motion.div
-                      key={selectedRepair.id}
+                      key={calloutRepair.id}
                       initial={{ opacity: 0, x: isCalloutLeft ? 6 : -6 }}
                       animate={{ opacity: 1, x: 0 }}
                       exit={{ opacity: 0, x: isCalloutLeft ? 4 : -4 }}
@@ -1286,26 +1355,23 @@ export function RepairsView({
                           ? { right: 'calc(82% + 10px)' }
                           : { left: 'calc(82% + 10px)' }),
                       }}
-                      className={`absolute -translate-y-1/2 z-20 w-max max-w-[106px] sm:max-w-[156px] ${
+                      className={`pointer-events-auto absolute -translate-y-1/2 z-20 w-max max-w-[106px] sm:max-w-[156px] ${
                         isCalloutLeft ? 'text-right' : 'text-left'
                       }`}
                     >
                       <button
                         type="button"
-                        onClick={() => handleOpenEdit(selectedRepair)}
-                        aria-label={`View or edit ${selectedRepair.headline}`}
+                        onClick={() => handleOpenEdit(calloutRepair)}
+                        aria-label={`View or edit ${calloutRepair.headline}`}
                         className={`group space-y-0.5 cursor-pointer focus:outline-none ${
                           isCalloutLeft ? 'text-right' : 'text-left'
                         }`}
                       >
                         <p className="font-display text-[13px] sm:text-sm font-medium text-[#2A2E33] leading-tight line-clamp-2">
-                          {selectedRepair.headline}
+                          {calloutRepair.headline}
                         </p>
                         <p className="font-display text-lg sm:text-xl font-light text-[#111315] tabular-nums whitespace-nowrap leading-none pt-0.5">
-                          {formatRM(selectedRepair.cost)}
-                        </p>
-                        <p className="font-sans text-[11px] sm:text-xs font-normal text-[#5E646A] group-hover:text-[#111315] transition-colors whitespace-nowrap leading-tight pt-0.5">
-                          {formatRenewalDate(selectedRepair.date)}
+                          {formatRM(calloutRepair.cost)}
                         </p>
                       </button>
                     </motion.div>
@@ -1313,29 +1379,86 @@ export function RepairsView({
                 </AnimatePresence>
               </motion.div>
             </AnimatePresence>
+
+            {/* View 1 Zoomed Floating 2-Row Callout Next to Selected Area (Header + Price) */}
+            <AnimatePresence mode="wait">
+              {isView1Zoomed && lockedRepair && (
+                <motion.div
+                  key={`zoom-callout-${lockedRepair.id}`}
+                  initial={{
+                    opacity: 0,
+                    x: zoomMeta.calloutSide === 'left' ? -10 : 10,
+                  }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{
+                    opacity: 0,
+                    x: zoomMeta.calloutSide === 'left' ? -8 : 8,
+                    transition: { duration: 0.14 },
+                  }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+                  style={{ top: `${zoomMeta.calloutTopPct}%` }}
+                  className={`pointer-events-auto absolute -translate-y-1/2 z-20 w-max max-w-[122px] sm:max-w-[165px] ${
+                    zoomMeta.calloutSide === 'left'
+                      ? 'left-2 sm:left-3 text-left'
+                      : 'right-2 sm:right-3 text-right'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(lockedRepair)}
+                    aria-label={`View or edit ${lockedRepair.headline}`}
+                    className={`group space-y-0.5 cursor-pointer focus:outline-none ${
+                      zoomMeta.calloutSide === 'left' ? 'text-left' : 'text-right'
+                    }`}
+                  >
+                    <p className="font-display text-[13px] sm:text-sm font-medium text-[#2A2E33] leading-tight line-clamp-2">
+                      {lockedRepair.headline}
+                    </p>
+                    <p className="font-display text-lg sm:text-xl font-light text-[#111315] tabular-nums whitespace-nowrap leading-none pt-0.5">
+                      {formatRM(lockedRepair.cost)}
+                    </p>
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </div>
 
-        {/* Single Repair Detail Box Just Below the Car (default ALL REPAIRS summary; updates on hover or press) */}
+        {/* Single Repair Detail Box Just Below the Car (only updates on click, never on hover) */}
         <div className="shrink-0 pb-1.5 md:pb-0">
-          <AnimatePresence mode="wait">
-            {selectedRepair ? (
+          <div className="h-[114px] flex flex-col justify-end">
+            <AnimatePresence mode="wait">
+            {lockedRepair ? (
               <motion.div
-                key={`detail-${selectedRepair.id}`}
+                key={`detail-${lockedRepair.id}`}
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 4 }}
                 transition={{ duration: 0.16 }}
                 className="px-3.5 py-2.5 rounded-2xl bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)]"
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h2 className="font-display text-[17px] font-bold tracking-tight text-[#111315] leading-snug truncate">
+                    {lockedRepair.headline}
+                  </h2>
+                  <span className="font-display text-[17px] font-bold tabular-nums text-[#111315] shrink-0">
+                    {formatRM(lockedRepair.cost)}
+                  </span>
+                </div>
+
+                {lockedRepair.notes && (
+                  <p className="mt-1 text-xs text-[#4F555B] leading-snug line-clamp-2 break-words">
+                    {lockedRepair.notes}
+                  </p>
+                )}
+
+                <div className="mt-1.5 flex items-center justify-between gap-2">
                   <span className="font-mono text-[11px] font-semibold text-[#5E646A] truncate">
-                    {REPAIR_AREA_LABELS[selectedRepair.area]}
-                    {selectedRepair.garage ? ` · ${selectedRepair.garage}` : ''}
+                    {lockedRepair.garage || ''}
                   </span>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {isServiceDisplayed && serviceRepairs.length > 1 && (
+                    {isServiceLocked && serviceRepairs.length > 1 && (
                       <div className="inline-flex items-center gap-0.5 mr-1">
                         <button
                           type="button"
@@ -1361,12 +1484,12 @@ export function RepairsView({
                     )}
 
                     <span className="font-display text-[12px] font-semibold tracking-tight tabular-nums text-[#111315] whitespace-nowrap">
-                      {formatRenewalDate(selectedRepair.date)}
+                      {formatRenewalDate(lockedRepair.date)}
                     </span>
 
                     <button
                       type="button"
-                      onClick={() => handleOpenEdit(selectedRepair)}
+                      onClick={() => handleOpenEdit(lockedRepair)}
                       aria-label="Edit selected repair"
                       className="w-6 h-6 rounded-full bg-white/75 hover:bg-white text-[#111315] flex items-center justify-center transition-colors cursor-pointer"
                     >
@@ -1374,23 +1497,8 @@ export function RepairsView({
                     </button>
                   </div>
                 </div>
-
-                <div className="mt-1 flex items-baseline justify-between gap-3">
-                  <h2 className="font-display text-[17px] font-bold tracking-tight text-[#111315] leading-snug truncate">
-                    {selectedRepair.headline}
-                  </h2>
-                  <span className="font-display text-[17px] font-bold tabular-nums text-[#111315] shrink-0">
-                    {formatRM(selectedRepair.cost)}
-                  </span>
-                </div>
-
-                {selectedRepair.notes && (
-                  <p className="mt-1 text-xs text-[#4F555B] leading-snug line-clamp-2 break-words">
-                    {selectedRepair.notes}
-                  </p>
-                )}
               </motion.div>
-            ) : isServiceDisplayed ? (
+            ) : isServiceLocked ? (
               <motion.div
                 key="service-empty-box"
                 initial={{ opacity: 0, y: 6 }}
@@ -1441,7 +1549,8 @@ export function RepairsView({
                 </div>
               </motion.div>
             )}
-          </AnimatePresence>
+            </AnimatePresence>
+          </div>
         </div>
       </section>
 

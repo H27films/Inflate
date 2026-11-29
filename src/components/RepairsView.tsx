@@ -887,10 +887,10 @@ export function RepairsView({
   );
 
   return (
-    <main className="relative z-10 flex-1 min-h-0 max-w-5xl lg:max-w-[540px] w-full mx-auto pt-2.5 pb-[calc(4.7rem+env(safe-area-inset-bottom))] flex flex-col justify-between lg:justify-center gap-2 lg:gap-4">
-      {/* Top Section: Title + Bird's-Eye Car with Interactive Repair Spots + Selected Detail Box */}
-      <section className="flex-1 lg:flex-initial min-h-0 px-4 flex flex-col gap-2 lg:gap-3">
-        {/* Vehicle Header Row (mirrors Home) */}
+    <main className="relative z-10 flex-1 min-h-0 max-w-5xl lg:max-w-[540px] w-full mx-auto pt-2.5 pb-[calc(4.7rem+env(safe-area-inset-bottom))] flex flex-col justify-between gap-2 lg:gap-4">
+      {/* Top Section: Vehicle Title + Last Repair + Bird's-Eye Car + Repair Detail Box */}
+      <section className="flex-1 min-h-0 px-4 flex flex-col justify-between gap-2 lg:gap-3">
+        {/* Vehicle Header Row (matches Home) */}
         <div className="shrink-0 px-0.5 space-y-0.5">
           <div className="flex items-baseline justify-between gap-2">
             <h1 className="font-display text-xl sm:text-2xl font-medium tracking-tight text-[#111315] leading-tight">
@@ -905,8 +905,8 @@ export function RepairsView({
                     : `${daysSinceLastRepair} days`}
               </span>
             ) : (
-              <span className="font-display text-base sm:text-lg font-light tracking-tight text-[#8C9298] leading-tight shrink-0">
-                No repairs
+              <span className="font-display text-xl sm:text-2xl font-light tracking-tight text-[#8C9298] leading-tight shrink-0">
+                —
               </span>
             )}
           </div>
@@ -933,170 +933,174 @@ export function RepairsView({
           </div>
         </div>
 
-        {/* Interactive Bird's-Eye Car Stage */}
-        <div className="flex-1 lg:flex-none min-h-[160px] max-h-[330px] md:max-h-[255px] lg:h-[clamp(180px,31dvh,310px)] lg:max-h-[310px] py-2 md:py-0 relative flex items-center justify-center select-none">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={car.id}
-              initial={{ opacity: 0, scale: 0.96 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.96 }}
-              transition={{ type: 'spring', stiffness: 280, damping: 30 }}
-              className="relative h-full max-w-full aspect-[4/7] flex items-center justify-center origin-center"
-            >
-              {/* Scaled Car Cutout + Interactive Repair Pins */}
-              <div
-                style={{
-                  transform: `scale(${baseCarScale * widthFactor}, ${baseCarScale})`,
-                }}
-                className="relative w-full h-full flex items-center justify-center origin-center"
+        {/* Bird's-Eye Car Image Container (matches Home outer/inner structure for identical sizing & centering) */}
+        <div className="flex-1 min-h-[160px] max-h-[330px] md:max-h-[255px] lg:max-h-[310px] my-auto py-2 md:py-0 relative">
+          <div className="w-full h-full flex items-center justify-center relative select-none">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={car.id}
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ type: 'spring', stiffness: 280, damping: 30 }}
+                className="relative h-full max-w-full aspect-[4/7] flex items-center justify-center origin-center will-change-transform"
               >
-                <img
-                  src={activeSrc}
-                  alt={`${car.displayTitle} top-down repair map`}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-contain pointer-events-none drop-shadow-[0_10px_18px_rgba(17,19,21,0.12)]"
-                />
+                {/* Scaled Car Cutout + Interactive Repair Pins */}
+                <motion.div
+                  animate={{
+                    scaleX: baseCarScale * widthFactor,
+                    scaleY: baseCarScale,
+                  }}
+                  transition={{ type: 'spring', stiffness: 280, damping: 28 }}
+                  className="relative w-full h-full flex items-center justify-center origin-center will-change-transform"
+                >
+                  <img
+                    src={activeSrc}
+                    alt={`${car.displayTitle} top-down repair map`}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-contain pointer-events-none drop-shadow-[0_10px_18px_rgba(17,19,21,0.12)]"
+                  />
 
-                {/* Clickable Background Deselect Layer */}
-                {(selectedRepairId || serviceFocused) && (
+                  {/* Clickable Background Deselect Layer */}
+                  {(selectedRepairId || serviceFocused) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedRepairId(null);
+                        setServiceFocused(false);
+                        setHoveredRepairId(null);
+                        setHoveredService(false);
+                      }}
+                      aria-label="Clear selected repair"
+                      className="absolute inset-0 z-0 cursor-pointer focus:outline-none"
+                    />
+                  )}
+
+                  {/* Center Roof Servicing Hotspot (iconless; shows bluish circle on hover or press) */}
                   <button
                     type="button"
+                    onPointerEnter={(e) => {
+                      if (e.pointerType !== 'touch') setHoveredService(true);
+                    }}
+                    onPointerLeave={(e) => {
+                      if (e.pointerType !== 'touch') setHoveredService(false);
+                    }}
                     onClick={() => {
-                      setSelectedRepairId(null);
-                      setServiceFocused(false);
-                      setHoveredRepairId(null);
-                      setHoveredService(false);
-                    }}
-                    aria-label="Clear selected repair"
-                    className="absolute inset-0 z-0 cursor-pointer focus:outline-none"
-                  />
-                )}
-
-                {/* Center Roof Servicing Hotspot (iconless; shows bluish circle on hover or press) */}
-                <button
-                  type="button"
-                  onPointerEnter={(e) => {
-                    if (e.pointerType !== 'touch') setHoveredService(true);
-                  }}
-                  onPointerLeave={(e) => {
-                    if (e.pointerType !== 'touch') setHoveredService(false);
-                  }}
-                  onClick={() => {
-                    if (serviceFocused) {
-                      setServiceFocused(false);
-                      setSelectedRepairId(null);
-                    } else {
-                      setServiceFocused(true);
-                      setSelectedRepairId(serviceRepairs[0]?.id ?? null);
-                    }
-                  }}
-                  aria-label={
-                    serviceRepairs.length > 0
-                      ? `Servicing (${serviceRepairs.length} records)`
-                      : 'Servicing area (center)'
-                  }
-                  aria-pressed={serviceFocused}
-                  style={{ left: '50%', top: '52%' }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 z-10 w-14 h-20 flex items-center justify-center cursor-pointer focus:outline-none group"
-                >
-                  <span
-                    className={`w-10 h-10 rounded-full transition-all duration-150 ${
-                      serviceFocused
-                        ? 'bg-[#5C769D]/30 ring-2 ring-[#5C769D] shadow-[0_0_18px_rgba(92,118,157,0.52)] scale-105'
-                        : 'bg-transparent group-hover:bg-[#5C769D]/26 group-hover:ring-2 group-hover:ring-[#5C769D]/80 group-hover:shadow-[0_0_16px_rgba(92,118,157,0.45)] group-hover:scale-105'
-                    }`}
-                  />
-                </button>
-
-                {/* Non-Servicing Area Repair Pins (Collision-Separated) */}
-                {positionedPins.map(({ entry, x, y }) => {
-                  const isActive =
-                    hoveredRepairId === entry.id ||
-                    (!hoveredRepairId &&
-                      !hoveredService &&
-                      selectedRepair?.id === entry.id &&
-                      !serviceFocused);
-                  const isSelected = selectedRepairId === entry.id && !serviceFocused;
-                  return (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      onPointerEnter={(e) => {
-                        if (e.pointerType !== 'touch') setHoveredRepairId(entry.id);
-                      }}
-                      onPointerLeave={(e) => {
-                        if (e.pointerType !== 'touch') {
-                          setHoveredRepairId((prev) => (prev === entry.id ? null : prev));
-                        }
-                      }}
-                      onClick={() => {
+                      if (serviceFocused) {
                         setServiceFocused(false);
-                        setSelectedRepairId(isSelected ? null : entry.id);
-                      }}
-                      aria-label={`Select repair ${entry.headline}`}
-                      aria-pressed={isSelected}
-                      style={{ left: `${x}%`, top: `${y}%` }}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 z-10 w-8 h-8 flex items-center justify-center cursor-pointer focus:outline-none group"
-                    >
-                      <span
-                        className={`rounded-full transition-all duration-150 flex items-center justify-center ${
-                          isActive
-                            ? 'w-5 h-5 bg-[#FF5A1F] ring-4 ring-[#FF5A1F]/28 border-2 border-white shadow-[0_4px_14px_rgba(255,90,31,0.45)] scale-110'
-                            : 'w-3.5 h-3.5 bg-[#111315] border-2 border-white shadow-[0_2px_8px_rgba(17,19,21,0.3)] group-hover:scale-125'
-                        }`}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* First-Click Floating 3-Row Callout Near Car (Headline / Cost / Date) */}
-              <AnimatePresence>
-                {selectedRepair && activePinCoords && (
-                  <motion.div
-                    key={selectedRepair.id}
-                    initial={{ opacity: 0, x: isCalloutLeft ? 6 : -6 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: isCalloutLeft ? 4 : -4 }}
-                    transition={{ duration: 0.18 }}
-                    style={{
-                      top: `${calloutTopPct}%`,
-                      ...(isCalloutLeft
-                        ? { right: 'calc(82% + 10px)' }
-                        : { left: 'calc(82% + 10px)' }),
+                        setSelectedRepairId(null);
+                      } else {
+                        setServiceFocused(true);
+                        setSelectedRepairId(serviceRepairs[0]?.id ?? null);
+                      }
                     }}
-                    className={`absolute -translate-y-1/2 z-20 w-max max-w-[106px] sm:max-w-[156px] ${
-                      isCalloutLeft ? 'text-right' : 'text-left'
-                    }`}
+                    aria-label={
+                      serviceRepairs.length > 0
+                        ? `Servicing (${serviceRepairs.length} records)`
+                        : 'Servicing area (center)'
+                    }
+                    aria-pressed={serviceFocused}
+                    style={{ left: '50%', top: '52%' }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 z-10 w-14 h-20 flex items-center justify-center cursor-pointer focus:outline-none group"
                   >
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(selectedRepair)}
-                      aria-label={`View or edit ${selectedRepair.headline}`}
-                      className={`group space-y-0.5 cursor-pointer focus:outline-none ${
+                    <span
+                      className={`w-10 h-10 rounded-full transition-all duration-150 ${
+                        serviceFocused
+                          ? 'bg-[#5C769D]/30 ring-2 ring-[#5C769D] shadow-[0_0_18px_rgba(92,118,157,0.52)] scale-105'
+                          : 'bg-transparent group-hover:bg-[#5C769D]/26 group-hover:ring-2 group-hover:ring-[#5C769D]/80 group-hover:shadow-[0_0_16px_rgba(92,118,157,0.45)] group-hover:scale-105'
+                      }`}
+                    />
+                  </button>
+
+                  {/* Non-Servicing Area Repair Pins (Collision-Separated) */}
+                  {positionedPins.map(({ entry, x, y }) => {
+                    const isActive =
+                      hoveredRepairId === entry.id ||
+                      (!hoveredRepairId &&
+                        !hoveredService &&
+                        selectedRepair?.id === entry.id &&
+                        !serviceFocused);
+                    const isSelected = selectedRepairId === entry.id && !serviceFocused;
+                    return (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        onPointerEnter={(e) => {
+                          if (e.pointerType !== 'touch') setHoveredRepairId(entry.id);
+                        }}
+                        onPointerLeave={(e) => {
+                          if (e.pointerType !== 'touch') {
+                            setHoveredRepairId((prev) => (prev === entry.id ? null : prev));
+                          }
+                        }}
+                        onClick={() => {
+                          setServiceFocused(false);
+                          setSelectedRepairId(isSelected ? null : entry.id);
+                        }}
+                        aria-label={`Select repair ${entry.headline}`}
+                        aria-pressed={isSelected}
+                        style={{ left: `${x}%`, top: `${y}%` }}
+                        className="absolute -translate-x-1/2 -translate-y-1/2 z-10 w-8 h-8 flex items-center justify-center cursor-pointer focus:outline-none group"
+                      >
+                        <span
+                          className={`rounded-full transition-all duration-150 flex items-center justify-center ${
+                            isActive
+                              ? 'w-5 h-5 bg-[#FF5A1F] ring-4 ring-[#FF5A1F]/28 border-2 border-white shadow-[0_4px_14px_rgba(255,90,31,0.45)] scale-110'
+                              : 'w-3.5 h-3.5 bg-[#111315] border-2 border-white shadow-[0_2px_8px_rgba(17,19,21,0.3)] group-hover:scale-125'
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
+                </motion.div>
+
+                {/* First-Click Floating 3-Row Callout Near Car (Headline / Cost / Date) */}
+                <AnimatePresence>
+                  {selectedRepair && activePinCoords && (
+                    <motion.div
+                      key={selectedRepair.id}
+                      initial={{ opacity: 0, x: isCalloutLeft ? 6 : -6 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: isCalloutLeft ? 4 : -4 }}
+                      transition={{ duration: 0.18 }}
+                      style={{
+                        top: `${calloutTopPct}%`,
+                        ...(isCalloutLeft
+                          ? { right: 'calc(82% + 10px)' }
+                          : { left: 'calc(82% + 10px)' }),
+                      }}
+                      className={`absolute -translate-y-1/2 z-20 w-max max-w-[106px] sm:max-w-[156px] ${
                         isCalloutLeft ? 'text-right' : 'text-left'
                       }`}
                     >
-                      <p className="font-display text-[13px] sm:text-sm font-medium text-[#2A2E33] leading-tight line-clamp-2">
-                        {selectedRepair.headline}
-                      </p>
-                      <p className="font-display text-lg sm:text-xl font-light text-[#111315] tabular-nums whitespace-nowrap leading-none pt-0.5">
-                        {formatRM(selectedRepair.cost)}
-                      </p>
-                      <p className="font-sans text-[11px] sm:text-xs font-normal text-[#5E646A] group-hover:text-[#111315] transition-colors whitespace-nowrap leading-tight pt-0.5">
-                        {formatRenewalDate(selectedRepair.date)}
-                      </p>
-                    </button>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </motion.div>
-          </AnimatePresence>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(selectedRepair)}
+                        aria-label={`View or edit ${selectedRepair.headline}`}
+                        className={`group space-y-0.5 cursor-pointer focus:outline-none ${
+                          isCalloutLeft ? 'text-right' : 'text-left'
+                        }`}
+                      >
+                        <p className="font-display text-[13px] sm:text-sm font-medium text-[#2A2E33] leading-tight line-clamp-2">
+                          {selectedRepair.headline}
+                        </p>
+                        <p className="font-display text-lg sm:text-xl font-light text-[#111315] tabular-nums whitespace-nowrap leading-none pt-0.5">
+                          {formatRM(selectedRepair.cost)}
+                        </p>
+                        <p className="font-sans text-[11px] sm:text-xs font-normal text-[#5E646A] group-hover:text-[#111315] transition-colors whitespace-nowrap leading-tight pt-0.5">
+                          {formatRenewalDate(selectedRepair.date)}
+                        </p>
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </motion.div>
+            </AnimatePresence>
+          </div>
         </div>
 
         {/* Single Repair Detail Box Just Below the Car (default ALL REPAIRS summary; updates on hover or press) */}
-        <div className="shrink-0 mt-auto md:mt-0 pb-1.5 md:pb-0 min-h-[82px] flex flex-col justify-end">
+        <div className="shrink-0 pb-1.5 md:pb-0">
           <AnimatePresence mode="wait">
             {selectedRepair ? (
               <motion.div

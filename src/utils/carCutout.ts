@@ -5,6 +5,8 @@ export const CAR_SOURCE_IMAGES: Record<CarId, string> = {
   fortuner: '/assets/aistudio/fortuner_cutout.png',
 };
 
+export const SLK_OPEN_ROOF_IMAGE = '/assets/aistudio/slk_open_cutout.png';
+
 const processedCache = new Map<CarId, Promise<string>>();
 
 function removeEdgeBackground(

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
-import { MapPin, Maximize2, Minimize2, Plus, Trash2, X } from 'lucide-react';
+import { MapPin, Maximize2, Minimize2, Plus, RotateCw, Trash2, X } from 'lucide-react';
 import { CarId, CarProfile, CarRenewals, CORNER_LABELS, TyreCorner } from '../types';
 import {
   formatDaysBetween,
@@ -12,6 +12,7 @@ import {
   getDaysSince,
   parseLocalDate,
 } from '../data/initialGarage';
+import { SLK_OPEN_ROOF_IMAGE } from '../utils/carCutout';
 import { ArcDatePicker } from './ArcDatePicker';
 
 interface CarBirdsEyeViewProps {
@@ -23,6 +24,9 @@ interface CarBirdsEyeViewProps {
   onOpenLogWash?: () => void;
 }
 
+type CarVisualKey = CarId | 'slk250-open';
+
+const SLK_ROOF_DOWN_STORAGE_KEY = 'inflate_slk_roof_down';
 const WASH_PREVIEW_LIMIT = 5;
 
 const GLASS_WELL_CLASS =
@@ -455,6 +459,8 @@ function processDirtyCarAsset(carId: CarId, cleanSrc: string): Promise<string> {
       for (let i = 0; i < total; i += 4) {
         const baseA = px[i + 3];
         if (baseA < 200) continue;
+        // Keep warm tan interior seats clean on open-top roadster view
+        if (isDarkCar && px[i] - px[i + 2] > 32) continue;
 
         const edgeMask = baseA >= 245 ? 1 : (baseA - 200) / 45;
         // Very lightly dull fresh-wax sheen across bodywork
@@ -592,7 +598,15 @@ export function CarBirdsEyeView({
 }: CarBirdsEyeViewProps) {
   const prefersReducedMotion = useReducedMotion();
   const [cutoutUrls, setCutoutUrls] = useState<Partial<Record<CarId, string>>>({});
-  const [dirtyCutoutUrls, setDirtyCutoutUrls] = useState<Partial<Record<CarId, string>>>({});
+  const [dirtyCutoutUrls, setDirtyCutoutUrls] = useState<Partial<Record<CarVisualKey, string>>>({});
+  const [slkRoofDown, setSlkRoofDown] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem(SLK_ROOF_DOWN_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [roofSelected, setRoofSelected] = useState(false);
   const [isZoomedIn, setIsZoomedIn] = useState(false);
   const [keepClipped, setKeepClipped] = useState(false);
@@ -603,6 +617,18 @@ export function CarBirdsEyeView({
 
   const zoomedCorner: TyreCorner | null =
     isZoomedIn && selectedCorner ? selectedCorner : null;
+
+  const toggleSlkRoofDown = () => {
+    setSlkRoofDown((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SLK_ROOF_DOWN_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage restrictions
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     setRoofSelected(false);
@@ -648,13 +674,19 @@ export function CarBirdsEyeView({
         })
         .catch(() => {});
     }
+    const preloadOpen = new Image();
+    preloadOpen.src = SLK_OPEN_ROOF_IMAGE;
     return () => {
       active = false;
     };
   }, []);
 
   const spots = WHEEL_SPOTS[car.id];
-  const activeSrc = cutoutUrls[car.id] ?? SOURCE_IMAGES[car.id];
+  const isSlkOpen = car.id === 'slk250' && slkRoofDown;
+  const visualKey: CarVisualKey = isSlkOpen ? 'slk250-open' : car.id;
+  const activeSrc = isSlkOpen
+    ? SLK_OPEN_ROOF_IMAGE
+    : cutoutUrls[car.id] ?? SOURCE_IMAGES[car.id];
   const activeSpot = spots.find((s) => s.corner === selectedCorner) ?? null;
 
   const insuranceDate = car.renewals?.insurance ?? '2027-01-10';
@@ -678,15 +710,19 @@ export function CarBirdsEyeView({
 
   useEffect(() => {
     if (!isCarDirty) return;
-    if (dirtyCutoutUrls[car.id]) return;
-    if (car.id === 'slk250' && !cutoutUrls.slk250) return;
+    if (dirtyCutoutUrls[visualKey]) return;
+    if (car.id === 'slk250' && !isSlkOpen && !cutoutUrls.slk250) return;
 
     let active = true;
-    const baseSrc = car.id === 'slk250' ? cutoutUrls.slk250! : SOURCE_IMAGES[car.id];
+    const baseSrc = isSlkOpen
+      ? SLK_OPEN_ROOF_IMAGE
+      : car.id === 'slk250'
+        ? cutoutUrls.slk250!
+        : SOURCE_IMAGES[car.id];
     processDirtyCarAsset(car.id, baseSrc)
       .then((dirtyUrl) => {
         if (active) {
-          setDirtyCutoutUrls((prev) => ({ ...prev, [car.id]: dirtyUrl }));
+          setDirtyCutoutUrls((prev) => ({ ...prev, [visualKey]: dirtyUrl }));
         }
       })
       .catch(() => {});
@@ -694,7 +730,7 @@ export function CarBirdsEyeView({
     return () => {
       active = false;
     };
-  }, [car.id, isCarDirty, cutoutUrls.slk250, dirtyCutoutUrls]);
+  }, [car.id, isCarDirty, isSlkOpen, visualKey, cutoutUrls.slk250, dirtyCutoutUrls]);
 
   const openEditRenewal = (field: keyof CarRenewals, currentDate: string) => {
     setEditingField(field);
@@ -779,7 +815,7 @@ export function CarBirdsEyeView({
   const baseCarScale = car.id === 'fortuner' ? 0.9 : 1;
   const roofCarScale = car.id === 'fortuner' ? 0.72 : 0.76;
   const innerCarScale = isZoomed ? 1 : roofSelected ? roofCarScale : baseCarScale;
-  const widthFactor = car.id === 'fortuner' ? 1.07 : 1;
+  const widthFactor = car.id === 'fortuner' ? 1.07 : isSlkOpen ? 1.08 : 1;
   const baseCarScaleX = baseCarScale * widthFactor;
 
   const recentReadings = zoomedCorner
@@ -839,15 +875,22 @@ export function CarBirdsEyeView({
             transition={{ type: 'spring', stiffness: 280, damping: 28 }}
             className="relative w-full h-full flex items-center justify-center origin-center will-change-transform"
           >
-            <img
-              src={activeSrc}
-              alt={`${car.displayTitle} top-down bird's eye view`}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-contain pointer-events-none drop-shadow-[0_10px_18px_rgba(17,19,21,0.12)]"
-            />
-            {dirtyCutoutUrls[car.id] && (
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.img
+                key={isSlkOpen ? 'slk-open' : `${car.id}-closed`}
+                src={activeSrc}
+                alt={`${car.displayTitle} top-down bird's eye view${isSlkOpen ? ' (roof down)' : ''}`}
+                referrerPolicy="no-referrer"
+                initial={prefersReducedMotion ? false : { opacity: 0.35, scale: 0.99 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0.25, scale: 0.99 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
+                className="w-full h-full object-contain pointer-events-none drop-shadow-[0_10px_18px_rgba(17,19,21,0.12)]"
+              />
+            </AnimatePresence>
+            {dirtyCutoutUrls[visualKey] && (
               <img
-                src={dirtyCutoutUrls[car.id]}
+                src={dirtyCutoutUrls[visualKey]}
                 alt=""
                 aria-hidden="true"
                 className={`absolute inset-0 w-full h-full object-contain pointer-events-none transition-opacity duration-300 ${
@@ -1088,11 +1131,39 @@ export function CarBirdsEyeView({
                     top: car.id === 'slk250' ? '1.5%' : '7.5%',
                     left: '50%',
                   }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 z-10 text-center w-max pointer-events-none"
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 z-10 text-center w-max ${
+                    car.id === 'slk250' ? 'pointer-events-auto' : 'pointer-events-none'
+                  }`}
                 >
-                  <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/75 backdrop-blur-md border border-white/90 ring-1 ring-black/[0.06] shadow-[0_2px_10px_rgba(17,19,21,0.06)] font-sans text-[11px] font-medium tracking-wide uppercase text-[#111315] whitespace-nowrap leading-none">
-                    {PLATE_NUMBERS[car.id]}
-                  </span>
+                  <div className="relative inline-flex items-center">
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/75 backdrop-blur-md border border-white/90 ring-1 ring-black/[0.06] shadow-[0_2px_10px_rgba(17,19,21,0.06)] font-sans text-[11px] font-medium tracking-wide uppercase text-[#111315] whitespace-nowrap leading-none">
+                      {PLATE_NUMBERS[car.id]}
+                    </span>
+                    {car.id === 'slk250' && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSlkRoofDown();
+                        }}
+                        aria-label={slkRoofDown ? 'Switch to roof up view' : 'Switch to roof down view'}
+                        aria-pressed={slkRoofDown}
+                        title={slkRoofDown ? 'Roof up view' : 'Roof down view'}
+                        className={`absolute left-full ml-1.5 w-6 h-6 rounded-full backdrop-blur-md border shadow-[0_2px_10px_rgba(17,19,21,0.08)] flex items-center justify-center transition-all cursor-pointer active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/30 ${
+                          slkRoofDown
+                            ? 'bg-[#111315] border-[#111315] text-white'
+                            : 'bg-white/80 border-white/90 ring-1 ring-black/[0.06] text-[#111315] hover:bg-white'
+                        }`}
+                      >
+                        <RotateCw
+                          className={`w-3 h-3 transition-transform duration-300 ${
+                            slkRoofDown ? 'rotate-180' : 'rotate-0'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    )}
+                  </div>
                 </motion.div>
 
                 <motion.div

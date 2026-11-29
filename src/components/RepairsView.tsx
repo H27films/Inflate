@@ -41,6 +41,8 @@ import {
 import {
   CAR_SOURCE_IMAGES,
   getProcessedCarCutout,
+  SLK_REPAIR_DRAWING_IMAGE,
+  SLK_REPAIR_LAYERED_IMAGE,
   SLK_REPAIR_ROOF_DOWN_IMAGE,
   SLK_REPAIR_ROOF_UP_IMAGE,
 } from '../utils/carCutout';
@@ -58,8 +60,22 @@ interface RepairsViewProps {
   onExpandedChange?: (expanded: boolean) => void;
 }
 
+type SlkRepairViewMode = 1 | 2 | 3;
+
 const SLK_ROOF_DOWN_STORAGE_KEY = 'inflate_slk_roof_down';
+const SLK_REPAIR_MODE_STORAGE_KEY = 'inflate_slk_repair_mode';
 const PREVIEW_LIMIT = 5;
+
+const LAYERED_AREA_COORDS: Record<RepairArea, { x: number; y: number }> = {
+  'service-center': { x: 54, y: 42 },
+  'front-bumper': { x: 24, y: 37 },
+  'engine-bay': { x: 37, y: 61 },
+  'front-left': { x: 22, y: 79 },
+  'front-right': { x: 52, y: 74 },
+  'rear-left': { x: 75, y: 34 },
+  'rear-right': { x: 80, y: 76 },
+  'rear-trunk': { x: 81, y: 45 },
+};
 
 const GLASS_WELL_CLASS =
   'bg-gradient-to-b from-[#D4D7D3]/50 via-[#E2E4E1]/48 to-[#F5F6F4]/62 backdrop-blur-md shadow-[inset_0_1.5px_3px_rgba(17,19,21,0.06),inset_0_-1px_1.5px_rgba(255,255,255,0.9)]';
@@ -128,26 +144,32 @@ interface PositionedRepairPin {
  * nearby areas stay visually separated for clear single-tap selection, while
  * keeping them clear of the dedicated center Servicing hotspot (50%, 52%).
  */
-function resolveSeparatedPins(repairs: RepairLogEntry[]): PositionedRepairPin[] {
+function resolveSeparatedPins(
+  repairs: RepairLogEntry[],
+  layeredMode = false
+): PositionedRepairPin[] {
+  const areaTable = layeredMode ? LAYERED_AREA_COORDS : AREA_DEFAULT_COORDS;
+  const centerSpot = layeredMode ? LAYERED_AREA_COORDS['service-center'] : { x: 50, y: 52 };
   const nonService = repairs.filter((r) => r.area !== 'service-center');
   const nodes = nonService.map((entry, idx) => {
-    const fallback = AREA_DEFAULT_COORDS[entry.area] ?? { x: 50, y: 28 };
-    const baseX = entry.pinX ?? fallback.x;
-    const baseY = entry.pinY ?? fallback.y;
+    const fallback = areaTable[entry.area] ?? { x: 50, y: 28 };
+    const useCustomCoords = !layeredMode && entry.pinX !== undefined && entry.pinY !== undefined;
+    const baseX = useCustomCoords ? entry.pinX! : fallback.x;
+    const baseY = useCustomCoords ? entry.pinY! : fallback.y;
     // Slight deterministic spiral nudge so identical raw coords break symmetry cleanly
     const angle = idx * 2.39996;
-    const tiny = entry.pinX === undefined && entry.pinY === undefined ? 0.6 : 0.25;
+    const tiny = !useCustomCoords ? 0.6 : 0.25;
     return {
       entry,
       anchorX: baseX,
       anchorY: baseY,
-      x: clamp(baseX + Math.cos(angle) * tiny, 18, 82),
+      x: clamp(baseX + Math.cos(angle) * tiny, 14, 86),
       y: clamp(baseY + Math.sin(angle) * tiny, 11, 89),
     };
   });
 
   const minPinDist = 11.5;
-  const centerKeepout = 14.5;
+  const centerKeepout = 13.5;
 
   for (let iter = 0; iter < 36; iter++) {
     for (let i = 0; i < nodes.length; i++) {
@@ -169,9 +191,9 @@ function resolveSeparatedPins(repairs: RepairLogEntry[]): PositionedRepairPin[] 
         }
       }
 
-      // Keep clear of center Servicing hotspot (50%, 52%)
-      const cx = nodes[i].x - 50;
-      const cy = nodes[i].y - 52;
+      // Keep clear of center Servicing hotspot
+      const cx = nodes[i].x - centerSpot.x;
+      const cy = nodes[i].y - centerSpot.y;
       const cDist = Math.hypot(cx, cy) || 0.01;
       if (cDist < centerKeepout) {
         const push = (centerKeepout - cDist) / cDist;
@@ -179,7 +201,7 @@ function resolveSeparatedPins(repairs: RepairLogEntry[]): PositionedRepairPin[] 
         nodes[i].y += cy * push;
       }
 
-      nodes[i].x = clamp(nodes[i].x, 18, 82);
+      nodes[i].x = clamp(nodes[i].x, 14, 86);
       nodes[i].y = clamp(nodes[i].y, 11, 89);
     }
   }
@@ -211,6 +233,20 @@ export function RepairsView({
       return false;
     }
   });
+  const [slkViewMode, setSlkViewMode] = useState<SlkRepairViewMode>(() => {
+    if (typeof window === 'undefined') return 1;
+    try {
+      const saved = Number(window.localStorage.getItem(SLK_REPAIR_MODE_STORAGE_KEY));
+      if (saved === 2 || saved === 3) return saved;
+    } catch {
+      // Ignore storage restrictions
+    }
+    return 1;
+  });
+
+  const isLayeredSlkMode = car.id === 'slk250' && slkViewMode === 2;
+  const isDrawingSlkMode = car.id === 'slk250' && slkViewMode === 3;
+  const isInteractiveMapMode = !isDrawingSlkMode;
 
   const toggleSlkRoofDown = () => {
     setSlkRoofDown((prev) => {
@@ -224,6 +260,21 @@ export function RepairsView({
     });
   };
 
+  const handleChangeSlkViewMode = (mode: SlkRepairViewMode) => {
+    setSlkViewMode(mode);
+    if (mode === 3) {
+      setSelectedRepairId(null);
+      setServiceFocused(false);
+      setHoveredRepairId(null);
+      setHoveredService(false);
+    }
+    try {
+      window.localStorage.setItem(SLK_REPAIR_MODE_STORAGE_KEY, String(mode));
+    } catch {
+      // Ignore storage restrictions
+    }
+  };
+
   const repairs = useMemo(
     () =>
       [...(car.repairLogs ?? [])].sort((a, b) => b.date.localeCompare(a.date)),
@@ -233,7 +284,10 @@ export function RepairsView({
     () => repairs.filter((r) => r.area === 'service-center'),
     [repairs]
   );
-  const positionedPins = useMemo(() => resolveSeparatedPins(repairs), [repairs]);
+  const positionedPins = useMemo(
+    () => resolveSeparatedPins(repairs, isLayeredSlkMode),
+    [repairs, isLayeredSlkMode]
+  );
 
   // Selection & hover preview state on interactive car
   const [selectedRepairId, setSelectedRepairId] = useState<string | null>(null);
@@ -260,10 +314,15 @@ export function RepairsView({
 
   useEffect(() => {
     if (car.id === 'slk250') {
-      const imgUp = new Image();
-      imgUp.src = SLK_REPAIR_ROOF_UP_IMAGE;
-      const imgDown = new Image();
-      imgDown.src = SLK_REPAIR_ROOF_DOWN_IMAGE;
+      [
+        SLK_REPAIR_ROOF_UP_IMAGE,
+        SLK_REPAIR_ROOF_DOWN_IMAGE,
+        SLK_REPAIR_LAYERED_IMAGE,
+        SLK_REPAIR_DRAWING_IMAGE,
+      ].forEach((src) => {
+        const img = new Image();
+        img.src = src;
+      });
       return;
     }
     let active = true;
@@ -469,20 +528,38 @@ export function RepairsView({
   };
 
   const activePinCoords = useMemo(() => {
-    if (!selectedRepair) return null;
+    if (!selectedRepair || !isInteractiveMapMode) return null;
     if (selectedRepair.area === 'service-center' || isServiceDisplayed) {
-      return { x: 50, y: 52 };
+      return isLayeredSlkMode ? LAYERED_AREA_COORDS['service-center'] : { x: 50, y: 52 };
     }
     const found = positionedPins.find((p) => p.entry.id === selectedRepair.id);
     if (found) return { x: found.x, y: found.y };
-    return AREA_DEFAULT_COORDS[selectedRepair.area] ?? { x: 50, y: 28 };
-  }, [isServiceDisplayed, positionedPins, selectedRepair]);
+    return (isLayeredSlkMode ? LAYERED_AREA_COORDS : AREA_DEFAULT_COORDS)[selectedRepair.area] ?? {
+      x: 50,
+      y: 28,
+    };
+  }, [isInteractiveMapMode, isLayeredSlkMode, isServiceDisplayed, positionedPins, selectedRepair]);
 
-  const activeSrc =
+  const serviceCenterCoords = isLayeredSlkMode
+    ? LAYERED_AREA_COORDS['service-center']
+    : { x: 50, y: 52 };
+
+  const miniPinSrc =
     car.id === 'slk250'
       ? slkRoofDown
         ? SLK_REPAIR_ROOF_DOWN_IMAGE
         : SLK_REPAIR_ROOF_UP_IMAGE
+      : cutoutUrls[car.id] ?? CAR_SOURCE_IMAGES[car.id];
+
+  const activeSrc =
+    car.id === 'slk250'
+      ? slkViewMode === 3
+        ? SLK_REPAIR_DRAWING_IMAGE
+        : slkViewMode === 2
+          ? SLK_REPAIR_LAYERED_IMAGE
+          : slkRoofDown
+            ? SLK_REPAIR_ROOF_DOWN_IMAGE
+            : SLK_REPAIR_ROOF_UP_IMAGE
       : cutoutUrls[car.id] ?? CAR_SOURCE_IMAGES[car.id];
   const baseCarScale = car.id === 'fortuner' ? 0.9 : 1;
   const widthFactor = car.id === 'fortuner' ? 1.07 : 1;
@@ -745,7 +822,7 @@ export function RepairsView({
                       className={`relative h-[132px] w-[92px] rounded-2xl ${GLASS_WELL_CLASS} p-1.5 flex items-center justify-center overflow-hidden cursor-crosshair select-none`}
                     >
                       <img
-                        src={activeSrc}
+                        src={miniPinSrc}
                         alt=""
                         aria-hidden="true"
                         className="w-full h-full object-contain pointer-events-none opacity-85"
@@ -924,16 +1001,16 @@ export function RepairsView({
 
   return (
     <main className="relative z-10 flex-1 min-h-0 max-w-5xl lg:max-w-[540px] w-full mx-auto pt-2.5 pb-[calc(4.7rem+env(safe-area-inset-bottom))] flex flex-col justify-between gap-2 lg:gap-4">
-      {/* Top Section: Vehicle Title + Last Repair + Bird's-Eye Car + Repair Detail Box */}
-      <section className="flex-1 min-h-0 px-4 flex flex-col justify-between gap-2 lg:gap-3">
+      {/* Top Section: Vehicle Title + Bird's-Eye Car + Repair Detail Box */}
+      <section className="relative flex-1 min-h-0 px-4 flex flex-col justify-between gap-2 lg:gap-3">
         {/* Vehicle Header Row */}
-        <div className="shrink-0 px-0.5">
+        <div className={`shrink-0 px-0.5 ${car.id === 'slk250' ? 'pr-10' : ''}`}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <h1 className="font-display text-xl sm:text-2xl font-medium tracking-tight text-[#111315] leading-tight truncate">
                 {car.displayTitle}
               </h1>
-              {car.id === 'slk250' && (
+              {car.id === 'slk250' && slkViewMode === 1 && (
                 <button
                   type="button"
                   onClick={toggleSlkRoofDown}
@@ -959,7 +1036,7 @@ export function RepairsView({
                 </button>
               )}
             </div>
-            {(selectedRepair || isServiceDisplayed) && (
+            {car.id !== 'slk250' && (selectedRepair || isServiceDisplayed) && (
               <span
                 className={`text-xs font-medium shrink-0 ${
                   isServiceDisplayed || selectedRepair?.area === 'service-center'
@@ -975,6 +1052,48 @@ export function RepairsView({
           </div>
         </div>
 
+        {/* Vertical 1 / 2 / 3 View Mode Switcher on Right Side (Mercedes SLK) */}
+        {car.id === 'slk250' && (
+          <div
+            role="group"
+            aria-label="Mercedes repair view mode"
+            className="absolute top-0 right-4 z-30 inline-flex flex-col items-center p-0.5 rounded-full bg-gradient-to-b from-[#D4D7D3]/58 via-[#E2E4E1]/54 to-[#F5F6F4]/72 backdrop-blur-md shadow-[inset_0_1.5px_3px_rgba(17,19,21,0.08),inset_0_-1px_1.5px_rgba(255,255,255,0.92)]"
+          >
+            {([1, 2, 3] as const).map((mode) => {
+              const isActive = slkViewMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => handleChangeSlkViewMode(mode)}
+                  aria-label={
+                    mode === 1
+                      ? 'See-through top view'
+                      : mode === 2
+                        ? 'Layered exploded view'
+                        : 'Technical drawing view'
+                  }
+                  aria-pressed={isActive}
+                  className={`relative w-7 h-7 rounded-full text-[11px] font-mono font-semibold tabular-nums flex items-center justify-center transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 ${
+                    isActive
+                      ? 'text-white'
+                      : 'text-[#5E646A] hover:text-[#111315]'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="slk-repair-mode-pill"
+                      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                      className="absolute inset-0 rounded-full bg-[#111315] shadow-[0_2px_8px_rgba(17,19,21,0.22)]"
+                    />
+                  )}
+                  <span className="relative z-10">{mode}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Bird's-Eye Car Image Container (matches Home outer/inner structure for identical sizing & centering) */}
         <div className="flex-1 min-h-[160px] max-h-[330px] md:max-h-[255px] lg:max-h-[310px] my-auto py-2 md:py-0 relative">
           <div className="w-full h-full flex items-center justify-center relative select-none">
@@ -985,13 +1104,19 @@ export function RepairsView({
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.96 }}
                 transition={{ type: 'spring', stiffness: 280, damping: 30 }}
-                className="relative h-full max-w-full aspect-[4/7] flex items-center justify-center origin-center will-change-transform"
+                className={`relative h-full max-w-full flex items-center justify-center origin-center will-change-transform ${
+                  isDrawingSlkMode
+                    ? 'w-full max-w-[390px]'
+                    : isLayeredSlkMode
+                      ? 'aspect-[626/1015]'
+                      : 'aspect-[4/7]'
+                }`}
               >
                 {/* Scaled Car Cutout + Interactive Repair Pins */}
                 <motion.div
                   animate={{
-                    scaleX: baseCarScale * widthFactor,
-                    scaleY: baseCarScale,
+                    scaleX: isLayeredSlkMode || isDrawingSlkMode ? 1 : baseCarScale * widthFactor,
+                    scaleY: isLayeredSlkMode || isDrawingSlkMode ? 1 : baseCarScale,
                   }}
                   transition={{ type: 'spring', stiffness: 280, damping: 28 }}
                   className="relative w-full h-full flex items-center justify-center origin-center will-change-transform"
@@ -1000,115 +1125,138 @@ export function RepairsView({
                     <motion.img
                       key={
                         car.id === 'slk250'
-                          ? slkRoofDown
-                            ? 'slk-repair-open'
-                            : 'slk-repair-closed'
+                          ? slkViewMode === 3
+                            ? 'slk-repair-drawing'
+                            : slkViewMode === 2
+                              ? 'slk-repair-layered'
+                              : slkRoofDown
+                                ? 'slk-repair-open'
+                                : 'slk-repair-closed'
                           : car.id
                       }
                       src={activeSrc}
-                      alt={`${car.displayTitle} top-down repair map${
-                        car.id === 'slk250' && slkRoofDown ? ' (roof down)' : ''
-                      }`}
+                      alt={
+                        car.id === 'slk250'
+                          ? slkViewMode === 3
+                            ? `${car.displayTitle} technical drawing`
+                            : slkViewMode === 2
+                              ? `${car.displayTitle} layered exploded repair map`
+                              : `${car.displayTitle} top-down repair map${
+                                  slkRoofDown ? ' (roof down)' : ''
+                                }`
+                          : `${car.displayTitle} top-down repair map`
+                      }
                       referrerPolicy="no-referrer"
                       initial={prefersReducedMotion ? false : { opacity: 0.35, scale: 0.99 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0.25, scale: 0.99 }}
                       transition={{ duration: 0.16, ease: 'easeOut' }}
-                      className="w-full h-full object-contain pointer-events-none drop-shadow-[0_10px_18px_rgba(17,19,21,0.12)]"
+                      className={`w-full h-full object-contain pointer-events-none ${
+                        isDrawingSlkMode
+                          ? ''
+                          : 'drop-shadow-[0_10px_18px_rgba(17,19,21,0.12)]'
+                      }`}
                     />
                   </AnimatePresence>
 
-                  {/* Clickable Background Deselect Layer */}
-                  {(selectedRepairId || serviceFocused) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedRepairId(null);
-                        setServiceFocused(false);
-                        setHoveredRepairId(null);
-                        setHoveredService(false);
-                      }}
-                      aria-label="Clear selected repair"
-                      className="absolute inset-0 z-0 cursor-pointer focus:outline-none"
-                    />
-                  )}
+                  {/* Interactive Background Deselect & Pins (Modes 1 & 2, and Fortuner) */}
+                  {isInteractiveMapMode && (
+                    <>
+                      {(selectedRepairId || serviceFocused) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedRepairId(null);
+                            setServiceFocused(false);
+                            setHoveredRepairId(null);
+                            setHoveredService(false);
+                          }}
+                          aria-label="Clear selected repair"
+                          className="absolute inset-0 z-0 cursor-pointer focus:outline-none"
+                        />
+                      )}
 
-                  {/* Center Roof Servicing Hotspot (iconless; shows bluish circle on hover or press) */}
-                  <button
-                    type="button"
-                    onPointerEnter={(e) => {
-                      if (e.pointerType !== 'touch') setHoveredService(true);
-                    }}
-                    onPointerLeave={(e) => {
-                      if (e.pointerType !== 'touch') setHoveredService(false);
-                    }}
-                    onClick={() => {
-                      if (serviceFocused) {
-                        setServiceFocused(false);
-                        setSelectedRepairId(null);
-                      } else {
-                        setServiceFocused(true);
-                        setSelectedRepairId(serviceRepairs[0]?.id ?? null);
-                      }
-                    }}
-                    aria-label={
-                      serviceRepairs.length > 0
-                        ? `Servicing (${serviceRepairs.length} records)`
-                        : 'Servicing area (center)'
-                    }
-                    aria-pressed={serviceFocused}
-                    style={{ left: '50%', top: '52%' }}
-                    className="absolute -translate-x-1/2 -translate-y-1/2 z-10 w-14 h-20 flex items-center justify-center cursor-pointer focus:outline-none group"
-                  >
-                    <span
-                      className={`w-10 h-10 rounded-full transition-all duration-150 ${
-                        serviceFocused
-                          ? 'bg-[#5C769D]/30 ring-2 ring-[#5C769D] shadow-[0_0_18px_rgba(92,118,157,0.52)] scale-105'
-                          : 'bg-transparent group-hover:bg-[#5C769D]/26 group-hover:ring-2 group-hover:ring-[#5C769D]/80 group-hover:shadow-[0_0_16px_rgba(92,118,157,0.45)] group-hover:scale-105'
-                      }`}
-                    />
-                  </button>
-
-                  {/* Non-Servicing Area Repair Pins (Collision-Separated) */}
-                  {positionedPins.map(({ entry, x, y }) => {
-                    const isActive =
-                      hoveredRepairId === entry.id ||
-                      (!hoveredRepairId &&
-                        !hoveredService &&
-                        selectedRepair?.id === entry.id &&
-                        !serviceFocused);
-                    const isSelected = selectedRepairId === entry.id && !serviceFocused;
-                    return (
+                      {/* Center Roof Servicing Hotspot (iconless; shows bluish circle on hover or press) */}
                       <button
-                        key={entry.id}
                         type="button"
                         onPointerEnter={(e) => {
-                          if (e.pointerType !== 'touch') setHoveredRepairId(entry.id);
+                          if (e.pointerType !== 'touch') setHoveredService(true);
                         }}
                         onPointerLeave={(e) => {
-                          if (e.pointerType !== 'touch') {
-                            setHoveredRepairId((prev) => (prev === entry.id ? null : prev));
-                          }
+                          if (e.pointerType !== 'touch') setHoveredService(false);
                         }}
                         onClick={() => {
-                          setServiceFocused(false);
-                          setSelectedRepairId(isSelected ? null : entry.id);
+                          if (serviceFocused) {
+                            setServiceFocused(false);
+                            setSelectedRepairId(null);
+                          } else {
+                            setServiceFocused(true);
+                            setSelectedRepairId(serviceRepairs[0]?.id ?? null);
+                          }
                         }}
-                        aria-label={`Select repair ${entry.headline}`}
-                        aria-pressed={isSelected}
-                        style={{ left: `${x}%`, top: `${y}%` }}
-                        className="absolute -translate-x-1/2 -translate-y-1/2 z-10 w-8 h-8 flex items-center justify-center cursor-pointer focus:outline-none group"
+                        aria-label={
+                          serviceRepairs.length > 0
+                            ? `Servicing (${serviceRepairs.length} records)`
+                            : 'Servicing area (center)'
+                        }
+                        aria-pressed={serviceFocused}
+                        style={{
+                          left: `${serviceCenterCoords.x}%`,
+                          top: `${serviceCenterCoords.y}%`,
+                        }}
+                        className="absolute -translate-x-1/2 -translate-y-1/2 z-10 w-14 h-20 flex items-center justify-center cursor-pointer focus:outline-none group"
                       >
                         <span
-                          className={`rounded-full transition-all duration-150 flex items-center justify-center ${
-                            isActive
-                              ? 'w-5 h-5 bg-[#FF5A1F] ring-4 ring-[#FF5A1F]/28 border-2 border-white shadow-[0_4px_14px_rgba(255,90,31,0.45)] scale-110'
-                              : 'w-3.5 h-3.5 bg-[#111315] border-2 border-white shadow-[0_2px_8px_rgba(17,19,21,0.3)] group-hover:scale-125'
+                          className={`w-10 h-10 rounded-full transition-all duration-150 ${
+                            serviceFocused
+                              ? 'bg-[#5C769D]/30 ring-2 ring-[#5C769D] shadow-[0_0_18px_rgba(92,118,157,0.52)] scale-105'
+                              : 'bg-transparent group-hover:bg-[#5C769D]/26 group-hover:ring-2 group-hover:ring-[#5C769D]/80 group-hover:shadow-[0_0_16px_rgba(92,118,157,0.45)] group-hover:scale-105'
                           }`}
                         />
                       </button>
-                    );
-                  })}
+
+                      {/* Non-Servicing Area Repair Pins (Collision-Separated) */}
+                      {positionedPins.map(({ entry, x, y }) => {
+                        const isActive =
+                          hoveredRepairId === entry.id ||
+                          (!hoveredRepairId &&
+                            !hoveredService &&
+                            selectedRepair?.id === entry.id &&
+                            !serviceFocused);
+                        const isSelected = selectedRepairId === entry.id && !serviceFocused;
+                        return (
+                          <button
+                            key={entry.id}
+                            type="button"
+                            onPointerEnter={(e) => {
+                              if (e.pointerType !== 'touch') setHoveredRepairId(entry.id);
+                            }}
+                            onPointerLeave={(e) => {
+                              if (e.pointerType !== 'touch') {
+                                setHoveredRepairId((prev) => (prev === entry.id ? null : prev));
+                              }
+                            }}
+                            onClick={() => {
+                              setServiceFocused(false);
+                              setSelectedRepairId(isSelected ? null : entry.id);
+                            }}
+                            aria-label={`Select repair ${entry.headline}`}
+                            aria-pressed={isSelected}
+                            style={{ left: `${x}%`, top: `${y}%` }}
+                            className="absolute -translate-x-1/2 -translate-y-1/2 z-10 w-8 h-8 flex items-center justify-center cursor-pointer focus:outline-none group"
+                          >
+                            <span
+                              className={`rounded-full transition-all duration-150 flex items-center justify-center ${
+                                isActive
+                                  ? 'w-5 h-5 bg-[#FF5A1F] ring-4 ring-[#FF5A1F]/28 border-2 border-white shadow-[0_4px_14px_rgba(255,90,31,0.45)] scale-110'
+                                  : 'w-3.5 h-3.5 bg-[#111315] border-2 border-white shadow-[0_2px_8px_rgba(17,19,21,0.3)] group-hover:scale-125'
+                              }`}
+                            />
+                          </button>
+                        );
+                      })}
+                    </>
+                  )}
                 </motion.div>
 
                 {/* First-Click Floating 3-Row Callout Near Car (Headline / Cost / Date) */}

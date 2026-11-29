@@ -8,6 +8,8 @@ export const CAR_SOURCE_IMAGES: Record<CarId, string> = {
 export const SLK_OPEN_ROOF_IMAGE = '/assets/aistudio/slk_open_cutout.png?v=2';
 export const SLK_REPAIR_ROOF_UP_IMAGE = '/assets/aistudio/slk_repair_roof_up.png';
 export const SLK_REPAIR_ROOF_DOWN_IMAGE = '/assets/aistudio/slk_repair_roof_down.png';
+export const SLK_REPAIR_LAYERED_IMAGE = '/assets/aistudio/slk_repair_layered.png';
+export const SLK_REPAIR_DRAWING_IMAGE = '/assets/aistudio/slk_repair_drawing.png';
 
 const processedCache = new Map<CarId, Promise<string>>();
 

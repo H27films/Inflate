@@ -1057,7 +1057,7 @@ export function RepairsView({
           <div
             role="group"
             aria-label="Mercedes repair view mode"
-            className="absolute top-0 right-4 z-30 inline-flex flex-col items-center p-0.5 rounded-full bg-gradient-to-b from-[#D4D7D3]/58 via-[#E2E4E1]/54 to-[#F5F6F4]/72 backdrop-blur-md shadow-[inset_0_1.5px_3px_rgba(17,19,21,0.08),inset_0_-1px_1.5px_rgba(255,255,255,0.92)]"
+            className="absolute top-0 right-4 z-30 inline-flex flex-col items-center p-0.5 rounded-full bg-gradient-to-b from-[#CFD3CE]/75 via-[#DDE0DC]/70 to-[#ECEDEA]/80 backdrop-blur-md shadow-[inset_0_1.5px_3px_rgba(17,19,21,0.09),inset_0_-1px_1.5px_rgba(255,255,255,0.92)]"
           >
             {([1, 2, 3] as const).map((mode) => {
               const isActive = slkViewMode === mode;
@@ -1076,15 +1076,15 @@ export function RepairsView({
                   aria-pressed={isActive}
                   className={`relative w-7 h-7 rounded-full text-[11px] font-mono font-semibold tabular-nums flex items-center justify-center transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 ${
                     isActive
-                      ? 'text-white'
-                      : 'text-[#5E646A] hover:text-[#111315]'
+                      ? 'text-[#111315]'
+                      : 'text-[#6A7077] hover:text-[#111315]'
                   }`}
                 >
                   {isActive && (
                     <motion.span
                       layoutId="slk-repair-mode-pill"
                       transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-                      className="absolute inset-0 rounded-full bg-[#111315] shadow-[0_2px_8px_rgba(17,19,21,0.22)]"
+                      className="absolute inset-0 rounded-full bg-gradient-to-b from-white to-[#F7F8F6] shadow-[0_2px_7px_rgba(17,19,21,0.12),inset_0_1px_1px_rgba(255,255,255,1)]"
                     />
                   )}
                   <span className="relative z-10">{mode}</span>

@@ -959,14 +959,19 @@ export function CarBirdsEyeView({
                         scale: [1.04, 1.12, 1.04],
                         duration: 1.45,
                       };
+              const isFortuner = car.id === 'fortuner';
               const outerGlowBg =
                 ambientHotspotTone === 'red'
                   ? `radial-gradient(ellipse 92% 64% at ${isLeftSide ? '88%' : '12%'} 50%, rgba(220, 38, 38, 0.36) 0%, rgba(239, 68, 68, 0.18) 42%, rgba(239, 68, 68, 0.05) 70%, rgba(239, 68, 68, 0) 90%)`
-                  : `radial-gradient(ellipse 92% 64% at ${isLeftSide ? '88%' : '12%'} 50%, rgba(78, 106, 148, 0.42) 0%, rgba(92, 118, 157, 0.22) 42%, rgba(92, 118, 157, 0.06) 70%, rgba(92, 118, 157, 0) 90%)`;
+                  : isFortuner
+                    ? `radial-gradient(ellipse 92% 64% at ${isLeftSide ? '88%' : '12%'} 50%, rgba(128, 116, 102, 0.44) 0%, rgba(147, 137, 126, 0.24) 42%, rgba(147, 137, 126, 0.07) 70%, rgba(147, 137, 126, 0) 90%)`
+                    : `radial-gradient(ellipse 92% 64% at ${isLeftSide ? '88%' : '12%'} 50%, rgba(78, 106, 148, 0.42) 0%, rgba(92, 118, 157, 0.22) 42%, rgba(92, 118, 157, 0.06) 70%, rgba(92, 118, 157, 0) 90%)`;
               const innerGlowBg =
                 ambientHotspotTone === 'red'
                   ? `radial-gradient(ellipse 88% 66% at ${isLeftSide ? '88%' : '12%'} 50%, rgba(239, 68, 68, 0.56) 0%, rgba(220, 38, 38, 0.24) 55%, rgba(220, 38, 38, 0) 92%)`
-                  : `radial-gradient(ellipse 88% 66% at ${isLeftSide ? '88%' : '12%'} 50%, rgba(78, 106, 148, 0.62) 0%, rgba(92, 118, 157, 0.28) 55%, rgba(92, 118, 157, 0) 92%)`;
+                  : isFortuner
+                    ? `radial-gradient(ellipse 88% 66% at ${isLeftSide ? '88%' : '12%'} 50%, rgba(124, 112, 98, 0.64) 0%, rgba(147, 137, 126, 0.30) 55%, rgba(147, 137, 126, 0) 92%)`
+                    : `radial-gradient(ellipse 88% 66% at ${isLeftSide ? '88%' : '12%'} 50%, rgba(78, 106, 148, 0.62) 0%, rgba(92, 118, 157, 0.28) 55%, rgba(92, 118, 157, 0) 92%)`;
               return (
                 <button
                   key={spot.corner}

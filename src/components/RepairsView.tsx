@@ -19,6 +19,7 @@ import {
   Minimize2,
   Pencil,
   Plus,
+  RotateCw,
   Trash2,
   X,
 } from 'lucide-react';
@@ -35,11 +36,14 @@ import {
   formatDisplayDate,
   formatRelativeDays,
   formatRenewalDate,
-  formatWeekdayMonthDay,
-  getDaysSince,
   getTodayIso,
 } from '../data/initialGarage';
-import { CAR_SOURCE_IMAGES, getProcessedCarCutout } from '../utils/carCutout';
+import {
+  CAR_SOURCE_IMAGES,
+  getProcessedCarCutout,
+  SLK_REPAIR_ROOF_DOWN_IMAGE,
+  SLK_REPAIR_ROOF_UP_IMAGE,
+} from '../utils/carCutout';
 import { ArcDatePicker } from './ArcDatePicker';
 import { ArcSelectPicker, type ArcSelectOption } from './ArcSelectPicker';
 
@@ -54,6 +58,7 @@ interface RepairsViewProps {
   onExpandedChange?: (expanded: boolean) => void;
 }
 
+const SLK_ROOF_DOWN_STORAGE_KEY = 'inflate_slk_roof_down';
 const PREVIEW_LIMIT = 5;
 
 const GLASS_WELL_CLASS =
@@ -198,6 +203,26 @@ export function RepairsView({
 }: RepairsViewProps) {
   const prefersReducedMotion = useReducedMotion();
   const [cutoutUrls, setCutoutUrls] = useState<Partial<Record<CarProfile['id'], string>>>({});
+  const [slkRoofDown, setSlkRoofDown] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem(SLK_ROOF_DOWN_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSlkRoofDown = () => {
+    setSlkRoofDown((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SLK_ROOF_DOWN_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // Ignore storage restrictions
+      }
+      return next;
+    });
+  };
 
   const repairs = useMemo(
     () =>
@@ -234,6 +259,13 @@ export function RepairsView({
   const [notes, setNotes] = useState('');
 
   useEffect(() => {
+    if (car.id === 'slk250') {
+      const imgUp = new Image();
+      imgUp.src = SLK_REPAIR_ROOF_UP_IMAGE;
+      const imgDown = new Image();
+      imgDown.src = SLK_REPAIR_ROOF_DOWN_IMAGE;
+      return;
+    }
     let active = true;
     getProcessedCarCutout(car.id)
       .then((url) => {
@@ -392,7 +424,6 @@ export function RepairsView({
   };
 
   const latestRepair = repairs[0] ?? null;
-  const daysSinceLastRepair = latestRepair ? getDaysSince(latestRepair.date) : null;
   const totalSpend = useMemo(
     () => repairs.reduce((sum, r) => sum + (Number(r.cost) || 0), 0),
     [repairs]
@@ -447,7 +478,12 @@ export function RepairsView({
     return AREA_DEFAULT_COORDS[selectedRepair.area] ?? { x: 50, y: 28 };
   }, [isServiceDisplayed, positionedPins, selectedRepair]);
 
-  const activeSrc = cutoutUrls[car.id] ?? CAR_SOURCE_IMAGES[car.id];
+  const activeSrc =
+    car.id === 'slk250'
+      ? slkRoofDown
+        ? SLK_REPAIR_ROOF_DOWN_IMAGE
+        : SLK_REPAIR_ROOF_UP_IMAGE
+      : cutoutUrls[car.id] ?? CAR_SOURCE_IMAGES[car.id];
   const baseCarScale = car.id === 'fortuner' ? 0.9 : 1;
   const widthFactor = car.id === 'fortuner' ? 1.07 : 1;
 
@@ -890,33 +926,39 @@ export function RepairsView({
     <main className="relative z-10 flex-1 min-h-0 max-w-5xl lg:max-w-[540px] w-full mx-auto pt-2.5 pb-[calc(4.7rem+env(safe-area-inset-bottom))] flex flex-col justify-between gap-2 lg:gap-4">
       {/* Top Section: Vehicle Title + Last Repair + Bird's-Eye Car + Repair Detail Box */}
       <section className="flex-1 min-h-0 px-4 flex flex-col justify-between gap-2 lg:gap-3">
-        {/* Vehicle Header Row (matches Home) */}
-        <div className="shrink-0 px-0.5 space-y-0.5">
-          <div className="flex items-baseline justify-between gap-2">
-            <h1 className="font-display text-xl sm:text-2xl font-medium tracking-tight text-[#111315] leading-tight">
-              {car.displayTitle}
-            </h1>
-            {daysSinceLastRepair !== null ? (
-              <span className="font-display text-xl sm:text-2xl font-light tracking-tight text-[#5E646A] tabular-nums leading-tight shrink-0">
-                {daysSinceLastRepair === 0
-                  ? 'Today'
-                  : daysSinceLastRepair === 1
-                    ? '1 day'
-                    : `${daysSinceLastRepair} days`}
-              </span>
-            ) : (
-              <span className="font-display text-xl sm:text-2xl font-light tracking-tight text-[#8C9298] leading-tight shrink-0">
-                —
-              </span>
-            )}
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <p className="text-xs text-[#5E646A] tabular-nums">
-              Last Repair:{' '}
-              <span>
-                {latestRepair ? formatWeekdayMonthDay(latestRepair.date) : '—'}
-              </span>
-            </p>
+        {/* Vehicle Header Row */}
+        <div className="shrink-0 px-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="font-display text-xl sm:text-2xl font-medium tracking-tight text-[#111315] leading-tight truncate">
+                {car.displayTitle}
+              </h1>
+              {car.id === 'slk250' && (
+                <button
+                  type="button"
+                  onClick={toggleSlkRoofDown}
+                  aria-label={
+                    slkRoofDown
+                      ? 'Switch Mercedes SLK to roof up view'
+                      : 'Switch Mercedes SLK to roof down view'
+                  }
+                  aria-pressed={slkRoofDown}
+                  title={slkRoofDown ? 'Roof up view' : 'Roof down view'}
+                  className={`w-6 h-6 rounded-full border shadow-[0_2px_8px_rgba(17,19,21,0.06)] flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/30 ${
+                    slkRoofDown
+                      ? 'bg-[#111315] border-[#111315] text-white'
+                      : 'bg-white/80 border-black/10 text-[#111315] hover:bg-white'
+                  }`}
+                >
+                  <RotateCw
+                    className={`w-3 h-3 transition-transform duration-300 ${
+                      slkRoofDown ? 'rotate-180' : 'rotate-0'
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+            </div>
             {(selectedRepair || isServiceDisplayed) && (
               <span
                 className={`text-xs font-medium shrink-0 ${
@@ -954,12 +996,27 @@ export function RepairsView({
                   transition={{ type: 'spring', stiffness: 280, damping: 28 }}
                   className="relative w-full h-full flex items-center justify-center origin-center will-change-transform"
                 >
-                  <img
-                    src={activeSrc}
-                    alt={`${car.displayTitle} top-down repair map`}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain pointer-events-none drop-shadow-[0_10px_18px_rgba(17,19,21,0.12)]"
-                  />
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.img
+                      key={
+                        car.id === 'slk250'
+                          ? slkRoofDown
+                            ? 'slk-repair-open'
+                            : 'slk-repair-closed'
+                          : car.id
+                      }
+                      src={activeSrc}
+                      alt={`${car.displayTitle} top-down repair map${
+                        car.id === 'slk250' && slkRoofDown ? ' (roof down)' : ''
+                      }`}
+                      referrerPolicy="no-referrer"
+                      initial={prefersReducedMotion ? false : { opacity: 0.35, scale: 0.99 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0.25, scale: 0.99 }}
+                      transition={{ duration: 0.16, ease: 'easeOut' }}
+                      className="w-full h-full object-contain pointer-events-none drop-shadow-[0_10px_18px_rgba(17,19,21,0.12)]"
+                    />
+                  </AnimatePresence>
 
                   {/* Clickable Background Deselect Layer */}
                   {(selectedRepairId || serviceFocused) && (
@@ -1193,10 +1250,11 @@ export function RepairsView({
                 <button
                   type="button"
                   onClick={() => handleOpenAdd('service-center')}
-                  className="h-9 px-3.5 rounded-full bg-[#111315] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-black/85 shrink-0 cursor-pointer"
+                  aria-label="Log servicing"
+                  title="Log servicing"
+                  className="w-9 h-9 rounded-full bg-[#111315] text-white flex items-center justify-center hover:bg-black/85 active:scale-[0.96] transition-all shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Log Service</span>
+                  <Plus className="w-4 h-4" />
                 </button>
               </motion.div>
             ) : (
@@ -1219,11 +1277,6 @@ export function RepairsView({
                 <div className="mt-0.5 flex items-baseline justify-between gap-2">
                   <span className="font-display text-xl font-bold tabular-nums leading-none text-[#111315]">
                     {formatRM(totalSpend)}
-                  </span>
-                  <span className="font-sans text-[11px] text-[#5E646A] truncate">
-                    {repairs.length > 0
-                      ? 'Tap marker or center for Servicing'
-                      : 'Tap + to log repair or servicing'}
                   </span>
                 </div>
               </motion.div>

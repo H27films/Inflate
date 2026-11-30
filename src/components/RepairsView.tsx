@@ -35,6 +35,7 @@ import {
   formatRelativeDays,
   formatRenewalDate,
   getTodayIso,
+  parseLocalDate,
 } from '../data/initialGarage';
 import {
   FORTUNER_REPAIR_DRAWING_IMAGE,
@@ -123,6 +124,38 @@ function formatRM(amount: number): string {
     minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+function formatDurationSince(dateStr: string): string {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const start = parseLocalDate(dateStr);
+  start.setHours(0, 0, 0, 0);
+
+  let months =
+    (today.getFullYear() - start.getFullYear()) * 12 +
+    (today.getMonth() - start.getMonth());
+  if (today.getDate() < start.getDate()) {
+    months -= 1;
+  }
+
+  if (months <= 0) {
+    const diffDays = Math.max(
+      0,
+      Math.round((today.getTime() - start.getTime()) / (1000 * 60 * 60 * 24))
+    );
+    if (diffDays === 0) return 'Today';
+    return diffDays === 1 ? '1 day' : `${diffDays} days`;
+  }
+
+  const years = Math.floor(months / 12);
+  const remMonths = months % 12;
+  const yearPart = years > 0 ? `${years} ${years === 1 ? 'year' : 'years'}` : '';
+  const monthPart =
+    remMonths > 0 ? `${remMonths} ${remMonths === 1 ? 'month' : 'months'}` : '';
+
+  if (yearPart && monthPart) return `${yearPart} ${monthPart}`;
+  return yearPart || monthPart;
 }
 
 function clamp(val: number, min: number, max: number): number {
@@ -523,6 +556,10 @@ export function RepairsView({
   };
 
   const latestRepair = repairs[0] ?? null;
+  const earliestRepair = repairs[repairs.length - 1] ?? null;
+  const sinceFirstEntryLabel = earliestRepair
+    ? formatDurationSince(earliestRepair.date)
+    : null;
   const totalSpend = useMemo(
     () => repairs.reduce((sum, r) => sum + (Number(r.cost) || 0), 0),
     [repairs]
@@ -1761,10 +1798,15 @@ export function RepairsView({
                 </span>
               </div>
 
-              <div className="mt-1.5">
+              <div className="mt-1.5 flex items-baseline justify-between gap-2 w-full">
                 <span className="font-display text-2xl font-bold tabular-nums leading-none text-[#111315]">
                   {formatRM(totalSpend)}
                 </span>
+                {sinceFirstEntryLabel && (
+                  <span className="font-display text-[12px] font-medium text-[#5E646A] tabular-nums whitespace-nowrap shrink-0">
+                    {sinceFirstEntryLabel}
+                  </span>
+                )}
               </div>
             </motion.button>
           )}

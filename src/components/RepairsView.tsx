@@ -31,8 +31,6 @@ import {
   TyreContact,
 } from '../types';
 import {
-  formatCompactMonthDay,
-  formatDaysAgoLabel,
   formatDisplayDate,
   formatRelativeDays,
   formatRenewalDate,
@@ -59,6 +57,9 @@ interface RepairsViewProps {
   onUpdateRepair: (id: string, entry: Omit<RepairLogEntry, 'id'>) => void;
   onDeleteRepair: (id: string) => void;
   onExpandedChange?: (expanded: boolean) => void;
+  slkRoofDown?: boolean;
+  onToggleSlkRoofDown?: () => void;
+  onNavigateToContact?: (garageName: string) => void;
 }
 
 type RepairViewMode = 1 | 2 | 3;
@@ -235,9 +236,12 @@ export function RepairsView({
   onUpdateRepair,
   onDeleteRepair,
   onExpandedChange,
+  slkRoofDown: controlledSlkRoofDown,
+  onToggleSlkRoofDown,
+  onNavigateToContact,
 }: RepairsViewProps) {
   const prefersReducedMotion = useReducedMotion();
-  const [slkRoofDown, setSlkRoofDown] = useState<boolean>(() => {
+  const [internalSlkRoofDown, setInternalSlkRoofDown] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
       return window.localStorage.getItem(SLK_ROOF_DOWN_STORAGE_KEY) === '1';
@@ -245,6 +249,7 @@ export function RepairsView({
       return false;
     }
   });
+  const slkRoofDown = controlledSlkRoofDown ?? internalSlkRoofDown;
   const [viewMode, setViewMode] = useState<RepairViewMode>(() => {
     if (typeof window === 'undefined') return 1;
     try {
@@ -266,7 +271,11 @@ export function RepairsView({
     car.id === 'fortuner' ? FORTUNER_LAYERED_AREA_COORDS : SLK_LAYERED_AREA_COORDS;
 
   const toggleSlkRoofDown = () => {
-    setSlkRoofDown((prev) => {
+    if (onToggleSlkRoofDown) {
+      onToggleSlkRoofDown();
+      return;
+    }
+    setInternalSlkRoofDown((prev) => {
       const next = !prev;
       try {
         window.localStorage.setItem(SLK_ROOF_DOWN_STORAGE_KEY, next ? '1' : '0');
@@ -313,8 +322,9 @@ export function RepairsView({
   const [hoveredService, setHoveredService] = useState(false);
   const [keepClipped, setKeepClipped] = useState(false);
 
-  // Bottom Past Repairs sheet & Add/Edit form state
+  // Bottom Past Repairs sheet, single-entry detail popup, & Add/Edit form state
   const [sheetExpanded, setSheetExpanded] = useState(false);
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [showAllEntries, setShowAllEntries] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -325,6 +335,7 @@ export function RepairsView({
   const [date, setDate] = useState(getTodayIso());
   const [costInput, setCostInput] = useState('');
   const [garage, setGarage] = useState('');
+  const [useCustomGarage, setUseCustomGarage] = useState(false);
   const [area, setArea] = useState<RepairArea>('service-center');
   const [pinX, setPinX] = useState<number>(50);
   const [pinY, setPinY] = useState<number>(52);
@@ -357,6 +368,7 @@ export function RepairsView({
     setHoveredRepairId(null);
     setHoveredService(false);
     setSheetExpanded(false);
+    setDetailModalOpen(false);
     setShowAllEntries(false);
     setShowAddForm(false);
     setEditingId(null);
@@ -368,8 +380,8 @@ export function RepairsView({
       setShowAddForm(false);
       setEditingId(null);
     }
-    onExpandedChange?.(sheetExpanded);
-  }, [sheetExpanded, onExpandedChange]);
+    onExpandedChange?.(sheetExpanded || detailModalOpen);
+  }, [sheetExpanded, detailModalOpen, onExpandedChange]);
 
   // Respond to top-left + trigger from App header
   useEffect(() => {
@@ -413,10 +425,12 @@ export function RepairsView({
     setDate(getTodayIso());
     setCostInput('');
     setGarage('');
+    setUseCustomGarage(false);
     setArea(presetArea);
     setPinX(defaultPos.x);
     setPinY(defaultPos.y);
     setNotes('');
+    setDetailModalOpen(false);
     setSheetExpanded(true);
     setShowAddForm(true);
     window.setTimeout(() => {
@@ -426,15 +440,29 @@ export function RepairsView({
 
   const handleOpenEdit = (entry: RepairLogEntry) => {
     const defaultPos = AREA_DEFAULT_COORDS[entry.area] ?? { x: 50, y: 52 };
+    const trimmedGarage = (entry.garage ?? '').trim();
+    const matchedGarage = garageSuggestions.find(
+      (g) => g.toLowerCase() === trimmedGarage.toLowerCase()
+    );
     setEditingId(entry.id);
     setHeadline(entry.headline);
     setDate(entry.date);
     setCostInput(entry.cost > 0 ? String(entry.cost) : '0');
-    setGarage(entry.garage);
+    if (matchedGarage) {
+      setGarage(matchedGarage);
+      setUseCustomGarage(false);
+    } else if (trimmedGarage) {
+      setGarage(entry.garage);
+      setUseCustomGarage(true);
+    } else {
+      setGarage('');
+      setUseCustomGarage(false);
+    }
     setArea(entry.area);
     setPinX(entry.pinX ?? defaultPos.x);
     setPinY(entry.pinY ?? defaultPos.y);
     setNotes(entry.notes ?? '');
+    setDetailModalOpen(false);
     setSheetExpanded(true);
     setShowAddForm(true);
     window.setTimeout(() => {
@@ -828,43 +856,51 @@ export function RepairsView({
 
                   {/* Garage */}
                   <div>
-                    <label
-                      htmlFor="repair-garage"
-                      className="text-[11px] font-medium text-[#5E646A] px-0.5 block"
-                    >
+                    <span className="text-[11px] font-medium text-[#5E646A] px-0.5 block">
                       Garage
-                    </label>
-                    <input
-                      id="repair-garage"
-                      type="text"
-                      required
-                      maxLength={160}
-                      placeholder="e.g. Car Speed Auto Service"
-                      value={garage}
-                      onChange={(e) => setGarage(e.target.value)}
-                      className={`mt-1 w-full h-10 px-3 rounded-xl ${GLASS_WELL_CLASS} text-xs text-[#111315] placeholder:text-[#7E848A] hover:from-[#CFD3CE]/58 hover:to-white/72 focus:from-[#E5E7E4]/75 focus:to-white/85 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 transition-all`}
-                    />
+                    </span>
                     {garageSuggestions.length > 0 && (
-                      <div className="mt-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                        {garageSuggestions.map((gName) => {
-                          const active =
-                            garage.trim().toLowerCase() === gName.toLowerCase();
-                          return (
-                            <button
-                              key={gName}
-                              type="button"
-                              onClick={() => setGarage(gName)}
-                              className={`h-7 px-2.5 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors shrink-0 cursor-pointer ${
-                                active
-                                  ? 'bg-[#111315] text-white'
-                                  : 'bg-white/75 text-[#5E646A] hover:bg-white hover:text-[#111315]'
-                              }`}
-                            >
-                              {gName}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <ArcSelectPicker
+                        label="Garage"
+                        placeholder="Select garage..."
+                        value={useCustomGarage ? '__new__' : garage}
+                        onChange={(val) => {
+                          if (val === '__new__') {
+                            setUseCustomGarage(true);
+                            setGarage('');
+                          } else {
+                            setUseCustomGarage(false);
+                            setGarage(val);
+                          }
+                        }}
+                        options={[
+                          ...garageSuggestions.map((gName) => ({
+                            value: gName,
+                            label: gName,
+                          })),
+                          {
+                            value: '__new__',
+                            label: 'Add New',
+                            isAction: true,
+                          },
+                        ]}
+                        buttonClassName={`mt-1 w-full h-10 px-3 rounded-xl ${GLASS_WELL_CLASS} text-xs text-[#111315] flex items-center justify-between gap-2 hover:from-[#CFD3CE]/58 hover:to-white/72 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 transition-all cursor-pointer`}
+                      />
+                    )}
+                    {(useCustomGarage || garageSuggestions.length === 0) && (
+                      <input
+                        id="repair-garage"
+                        type="text"
+                        required
+                        autoFocus={useCustomGarage && garageSuggestions.length > 0}
+                        maxLength={160}
+                        placeholder="Enter new garage name..."
+                        value={garage}
+                        onChange={(e) => setGarage(e.target.value)}
+                        className={`${
+                          garageSuggestions.length > 0 ? 'mt-2' : 'mt-1'
+                        } w-full h-10 px-3 rounded-xl ${GLASS_WELL_CLASS} text-xs text-[#111315] placeholder:text-[#7E848A] hover:from-[#CFD3CE]/58 hover:to-white/72 focus:from-[#E5E7E4]/75 focus:to-white/85 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 transition-all`}
+                      />
                     )}
                   </div>
 
@@ -975,67 +1011,71 @@ export function RepairsView({
                               }
                             }}
                             aria-label={`Edit repair ${entry.headline}`}
-                            className={`flex items-start justify-between gap-2.5 px-2.5 py-2.5 -mx-2.5 rounded-2xl transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 ${
+                            className={`flex flex-col px-2.5 py-2.5 -mx-2.5 rounded-2xl transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 ${
                               isEditingRow
                                 ? 'bg-white/60 shadow-[inset_0_1px_1.5px_rgba(255,255,255,0.9)]'
                                 : 'hover:bg-white/35'
                             }`}
                           >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-baseline justify-between gap-2">
-                                <span className="font-display font-semibold text-sm text-[#111315] truncate">
-                                  {entry.headline}
-                                </span>
-                                <span className="font-mono text-xs font-bold text-[#111315] tabular-nums shrink-0">
-                                  {formatRM(entry.cost)}
-                                </span>
-                              </div>
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="font-display font-semibold text-sm text-[#111315] truncate">
+                                {entry.headline}
+                              </span>
+                              <span className="font-mono text-xs font-bold text-[#111315] tabular-nums shrink-0">
+                                {formatRM(entry.cost)}
+                              </span>
+                            </div>
 
-                              <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-xs text-[#5E646A]">
-                                <span className="tabular-nums">
-                                  {formatDisplayDate(entry.date)}
-                                </span>
-                                <span aria-hidden="true" className="text-[#8C9298]">
-                                  ·
-                                </span>
-                                <span
-                                  className={`font-medium ${
-                                    isService ? 'text-[#4E6A94]' : 'text-[#D9480F]'
-                                  }`}
-                                >
-                                  {REPAIR_AREA_LABELS[entry.area]}
-                                </span>
-                                {entry.garage && (
-                                  <>
-                                    <span aria-hidden="true" className="text-[#8C9298]">
-                                      ·
-                                    </span>
-                                    <span className="inline-flex items-center gap-1 text-[#111315] font-medium truncate">
-                                      <MapPin className="w-3 h-3 text-[#5E646A] shrink-0" />
-                                      <span className="truncate">{entry.garage}</span>
-                                    </span>
-                                  </>
+                            <div className="mt-0.5 flex items-end justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap text-xs text-[#5E646A]">
+                                  <span className="tabular-nums">
+                                    {formatDisplayDate(entry.date)}
+                                  </span>
+                                  <span aria-hidden="true" className="text-[#8C9298]">
+                                    ·
+                                  </span>
+                                  <span
+                                    className={
+                                      isService
+                                        ? 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold text-[#3B5782] bg-gradient-to-b from-[#6B88B4]/22 via-[#8CA6CC]/16 to-white/75 backdrop-blur-md border border-[#5C769D]/25 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9),0_1px_3px_rgba(78,106,148,0.1)]'
+                                        : 'font-medium text-[#D9480F]'
+                                    }
+                                  >
+                                    {REPAIR_AREA_LABELS[entry.area]}
+                                  </span>
+                                  {entry.garage && (
+                                    <>
+                                      <span aria-hidden="true" className="text-[#8C9298]">
+                                        ·
+                                      </span>
+                                      <span className="inline-flex items-center gap-1 text-[#111315] font-medium truncate">
+                                        <MapPin className="w-3 h-3 text-[#5E646A] shrink-0" />
+                                        <span className="truncate">{entry.garage}</span>
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+
+                                {entry.notes && (
+                                  <p className="mt-1.5 text-xs text-[#5E646A] leading-relaxed whitespace-pre-line break-words">
+                                    {entry.notes}
+                                  </p>
                                 )}
                               </div>
 
-                              {entry.notes && (
-                                <p className="mt-1.5 text-xs text-[#5E646A] leading-relaxed whitespace-pre-line break-words">
-                                  {entry.notes}
-                                </p>
-                              )}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onDeleteRepair(entry.id);
+                                }}
+                                aria-label={`Delete repair ${entry.headline}`}
+                                className="w-8 h-8 -mr-1.5 -mb-1 rounded-full flex items-center justify-center text-[#7E848A] hover:text-red-600 hover:bg-white/70 transition-colors shrink-0 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
-
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onDeleteRepair(entry.id);
-                              }}
-                              aria-label={`Delete repair ${entry.headline}`}
-                              className="min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center text-[#7E848A] hover:text-red-600 hover:bg-white/70 transition-colors shrink-0 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
                           </div>
                         </li>
                       );
@@ -1066,6 +1106,160 @@ export function RepairsView({
                   )}
                 </>
               )}
+            </div>
+          </motion.section>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
+  const selectedDetailModal = (
+    <AnimatePresence>
+      {detailModalOpen && lockedRepair && (
+        <motion.div
+          key="selected-repair-detail-modal"
+          initial={{ opacity: 0 }}
+          animate={{
+            opacity: 1,
+            transition: {
+              duration: prefersReducedMotion ? 0.14 : 0.28,
+              ease: [0.22, 1, 0.36, 1],
+            },
+          }}
+          exit={{
+            opacity: 0,
+            transition: {
+              duration: prefersReducedMotion ? 0.12 : 0.22,
+              ease: [0.4, 0, 1, 1],
+            },
+          }}
+          onClick={() => setDetailModalOpen(false)}
+          className="fixed inset-0 z-50 bg-[#E9EBE7]/45 backdrop-blur-md flex items-end sm:items-center justify-center px-3.5 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-4"
+        >
+          <motion.section
+            key={`selected-detail-sheet-${lockedRepair.id}`}
+            initial={
+              prefersReducedMotion
+                ? { opacity: 0 }
+                : { y: 44, opacity: 0, scale: 0.985 }
+            }
+            animate={{
+              y: 0,
+              opacity: 1,
+              scale: 1,
+              transition: {
+                duration: prefersReducedMotion ? 0.14 : 0.34,
+                ease: [0.22, 1, 0.36, 1],
+              },
+            }}
+            exit={
+              prefersReducedMotion
+                ? { opacity: 0 }
+                : {
+                    y: 36,
+                    opacity: 0,
+                    scale: 0.985,
+                    transition: {
+                      duration: 0.22,
+                      ease: [0.4, 0, 1, 1],
+                    },
+                  }
+            }
+            onClick={(e) => e.stopPropagation()}
+            aria-label={`Details for ${lockedRepair.headline}`}
+            className="w-full max-w-[396px] max-h-[84dvh] rounded-[28px] bg-gradient-to-b from-white/82 via-[#F2F3F0]/74 to-[#E7E9E6]/70 backdrop-blur-2xl shadow-[0_20px_50px_rgba(17,19,21,0.16),inset_0_1.5px_1.5px_rgba(255,255,255,0.95),inset_0_-1px_2px_rgba(17,19,21,0.05)] flex flex-col overflow-hidden"
+          >
+            {/* Modal Header: Title + Top-Right Collapse Icon */}
+            <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-3 shrink-0">
+              <h2 className="font-display text-[17px] font-semibold tracking-tight text-[#111315] leading-snug min-w-0">
+                {lockedRepair.headline}
+              </h2>
+
+              <button
+                type="button"
+                onClick={() => setDetailModalOpen(false)}
+                aria-label="Collapse repair details"
+                title="Collapse"
+                className={GLASS_ICON_BTN_CLASS}
+              >
+                <ChevronDown className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Body: Price Left + Date Right, Location + Area & Notes */}
+            <div className="border-t border-black/[0.05] flex-1 overflow-y-auto no-scrollbar px-4 py-3.5 space-y-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="font-display text-xl font-bold text-[#111315] tabular-nums shrink-0">
+                  {formatRM(lockedRepair.cost)}
+                </span>
+                <span className="text-sm font-medium text-[#5E646A] tabular-nums shrink-0">
+                  {formatDisplayDate(lockedRepair.date)}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap text-xs text-[#5E646A]">
+                {lockedRepair.garage && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailModalOpen(false);
+                        onNavigateToContact?.(lockedRepair.garage);
+                      }}
+                      aria-label={`View ${lockedRepair.garage} in contacts`}
+                      className="inline-flex items-center gap-1 text-[#111315] hover:text-[#4E6A94] font-medium transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25 rounded-md"
+                    >
+                      <MapPin className="w-3.5 h-3.5 text-[#5E646A] shrink-0" />
+                      <span className="text-left">{lockedRepair.garage}</span>
+                    </button>
+                    <span aria-hidden="true" className="text-[#8C9298]">
+                      ·
+                    </span>
+                  </>
+                )}
+
+                <span
+                  className={
+                    lockedRepair.area === 'service-center'
+                      ? 'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold text-[#3B5782] bg-gradient-to-b from-[#6B88B4]/22 via-[#8CA6CC]/16 to-white/75 backdrop-blur-md border border-[#5C769D]/25 shadow-[inset_0_1px_1px_rgba(255,255,255,0.9),0_1px_3px_rgba(78,106,148,0.1)]'
+                      : 'font-medium text-[#D9480F]'
+                  }
+                >
+                  {REPAIR_AREA_LABELS[lockedRepair.area]}
+                </span>
+              </div>
+
+              {lockedRepair.notes && (
+                <div className="rounded-2xl bg-white/75 backdrop-blur-md border border-white/85 shadow-[inset_0_1px_1.5px_rgba(255,255,255,0.95),0_1px_4px_rgba(17,19,21,0.04)] px-3.5 py-3">
+                  <p className="text-xs text-[#111315] leading-relaxed whitespace-pre-line break-words">
+                    {lockedRepair.notes}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Row: See other entries (left) + Edit Circle (right) */}
+            <div className="px-4 pb-4 pt-1 shrink-0 flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setDetailModalOpen(false);
+                  setSheetExpanded(true);
+                }}
+                className={`flex-1 min-h-[44px] rounded-2xl ${GLASS_WELL_CLASS} hover:from-[#CFD3CE]/58 hover:to-white/75 active:scale-[0.99] text-xs font-semibold text-[#111315] flex items-center justify-center gap-1.5 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25`}
+              >
+                <span>See other entries</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleOpenEdit(lockedRepair)}
+                aria-label="Edit selected repair"
+                title="Edit"
+                className="w-11 h-11 rounded-full bg-gradient-to-b from-[#D7DAD6]/52 to-white/75 backdrop-blur-md shadow-[inset_0_1px_1.5px_rgba(255,255,255,0.92),0_2px_6px_rgba(17,19,21,0.06)] flex items-center justify-center text-[#111315] hover:from-white/85 hover:to-white/95 active:scale-[0.96] transition-all shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25"
+              >
+                <Pencil className="w-4 h-4" />
+              </button>
             </div>
           </motion.section>
         </motion.div>
@@ -1340,47 +1534,55 @@ export function RepairsView({
                   )}
                 </motion.div>
 
-                {/* Hover / Non-Zoomed Floating 2-Row Callout Near Car (Header + Price) */}
-                <AnimatePresence>
-                  {!isView1Zoomed && calloutRepair && calloutPinCoords && (
-                    <motion.div
-                      key={calloutRepair.id}
-                      initial={{ opacity: 0, x: isCalloutLeft ? 6 : -6 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0, x: isCalloutLeft ? 4 : -4 }}
-                      transition={{ duration: 0.18 }}
-                      style={{
-                        top: `${calloutTopPct}%`,
-                        ...(isCalloutLeft
-                          ? { right: 'calc(82% + 10px)' }
-                          : { left: 'calc(82% + 10px)' }),
-                      }}
-                      className={`pointer-events-auto absolute -translate-y-1/2 z-20 w-max max-w-[106px] sm:max-w-[156px] ${
-                        isCalloutLeft ? 'text-right' : 'text-left'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(calloutRepair)}
-                        aria-label={`View or edit ${calloutRepair.headline}`}
-                        className={`group space-y-0.5 cursor-pointer focus:outline-none ${
-                          isCalloutLeft ? 'text-right' : 'text-left'
-                        }`}
-                      >
-                        <p className="font-display text-[13px] sm:text-sm font-medium text-[#2A2E33] leading-tight line-clamp-2">
-                          {calloutRepair.headline}
-                        </p>
-                        <p className="font-display text-lg sm:text-xl font-light text-[#111315] tabular-nums whitespace-nowrap leading-none pt-0.5">
-                          {formatRM(calloutRepair.cost)}
-                        </p>
-                      </button>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                {/* Hover / Non-Zoomed Floating Callout moved to outer stage below so it never clips off mobile viewports */}
               </motion.div>
             </AnimatePresence>
 
-            {/* View 1 Zoomed Floating 2-Row Callout Next to Selected Area (Header + Price) */}
+            {/* Unzoomed Floating Callout Next to Car (Header + Price, plus Date on 3rd line for non-servicing repairs) */}
+            <AnimatePresence>
+              {!isView1Zoomed && calloutRepair && calloutPinCoords && (
+                <motion.div
+                  key={calloutRepair.id}
+                  initial={{ opacity: 0, x: isCalloutLeft ? 6 : -6 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: isCalloutLeft ? 4 : -4 }}
+                  transition={{ duration: 0.18 }}
+                  style={{ top: `${calloutTopPct}%` }}
+                  className={`pointer-events-none absolute -translate-y-1/2 z-20 ${
+                    isCalloutLeft
+                      ? isLayeredMode
+                        ? 'left-0 right-[calc(50%+96px)] sm:right-[calc(50%+114px)] text-right'
+                        : 'left-0 right-[calc(50%+88px)] sm:right-[calc(50%+104px)] text-right'
+                      : isLayeredMode
+                        ? 'left-[calc(50%+96px)] sm:left-[calc(50%+114px)] right-0 text-left'
+                        : 'left-[calc(50%+88px)] sm:left-[calc(50%+104px)] right-0 text-left'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(calloutRepair)}
+                    aria-label={`View or edit ${calloutRepair.headline}`}
+                    className={`pointer-events-auto group inline-block max-w-full space-y-0.5 cursor-pointer focus:outline-none ${
+                      isCalloutLeft ? 'text-right' : 'text-left'
+                    }`}
+                  >
+                    <p className="font-display text-[11.5px] sm:text-sm font-medium text-[#2A2E33] leading-tight line-clamp-2 break-words">
+                      {calloutRepair.headline}
+                    </p>
+                    <p className="font-display text-[17px] sm:text-xl font-light text-[#111315] tabular-nums whitespace-nowrap leading-none pt-0.5">
+                      {formatRM(calloutRepair.cost)}
+                    </p>
+                    {!isCalloutService && calloutRepair.area !== 'service-center' && (
+                      <p className="font-sans text-[11px] sm:text-xs font-normal text-[#5E646A] whitespace-nowrap leading-tight pt-0.5">
+                        {formatRenewalDate(calloutRepair.date)}
+                      </p>
+                    )}
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* View 1 Zoomed Floating Callout Next to Selected Area (Header + Price, plus Date on 3rd line for non-servicing repairs) */}
             <AnimatePresence mode="wait">
               {isView1Zoomed && lockedRepair && (
                 <motion.div
@@ -1397,7 +1599,7 @@ export function RepairsView({
                   }}
                   transition={{ type: 'spring', stiffness: 320, damping: 28 }}
                   style={{ top: `${zoomMeta.calloutTopPct}%` }}
-                  className={`pointer-events-auto absolute -translate-y-1/2 z-20 w-max max-w-[122px] sm:max-w-[165px] ${
+                  className={`pointer-events-auto absolute -translate-y-1/2 z-20 max-w-[118px] sm:max-w-[165px] ${
                     zoomMeta.calloutSide === 'left'
                       ? 'left-2 sm:left-3 text-left'
                       : 'right-2 sm:right-3 text-right'
@@ -1407,16 +1609,21 @@ export function RepairsView({
                     type="button"
                     onClick={() => handleOpenEdit(lockedRepair)}
                     aria-label={`View or edit ${lockedRepair.headline}`}
-                    className={`group space-y-0.5 cursor-pointer focus:outline-none ${
+                    className={`group space-y-0.5 max-w-full cursor-pointer focus:outline-none ${
                       zoomMeta.calloutSide === 'left' ? 'text-left' : 'text-right'
                     }`}
                   >
-                    <p className="font-display text-[13px] sm:text-sm font-medium text-[#2A2E33] leading-tight line-clamp-2">
+                    <p className="font-display text-[12px] sm:text-sm font-medium text-[#2A2E33] leading-tight line-clamp-2 break-words">
                       {lockedRepair.headline}
                     </p>
-                    <p className="font-display text-lg sm:text-xl font-light text-[#111315] tabular-nums whitespace-nowrap leading-none pt-0.5">
+                    <p className="font-display text-[17px] sm:text-xl font-light text-[#111315] tabular-nums whitespace-nowrap leading-none pt-0.5">
                       {formatRM(lockedRepair.cost)}
                     </p>
+                    {!serviceFocused && lockedRepair.area !== 'service-center' && (
+                      <p className="font-sans text-[11px] sm:text-xs font-normal text-[#5E646A] whitespace-nowrap leading-tight pt-0.5">
+                        {formatRenewalDate(lockedRepair.date)}
+                      </p>
+                    )}
                   </button>
                 </motion.div>
               )}
@@ -1424,23 +1631,61 @@ export function RepairsView({
           </div>
         </div>
 
-        {/* Single Repair Detail Box Just Below the Car (only updates on click, never on hover) */}
-        <div className="shrink-0 pb-1.5 md:pb-0">
-          <div className="h-[114px] flex flex-col justify-end">
-            <AnimatePresence mode="wait">
-            {lockedRepair ? (
-              <motion.div
-                key={`detail-${lockedRepair.id}`}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 4 }}
-                transition={{ duration: 0.16 }}
-                className="px-3.5 py-2.5 rounded-2xl bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)]"
-              >
-                <div className="flex items-baseline justify-between gap-3">
-                  <h2 className="font-display text-[17px] font-bold tracking-tight text-[#111315] leading-snug truncate">
-                    {lockedRepair.headline}
-                  </h2>
+        {/* Single Repair Detail Box at Bottom (normal-flow 114px slot prevents overlap and car shift; notes capped at 2 lines) */}
+        <div className="shrink-0 h-[114px] flex flex-col justify-end">
+          <AnimatePresence mode="wait">
+          {lockedRepair ? (
+            <motion.div
+              key={`detail-${lockedRepair.id}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => setDetailModalOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setDetailModalOpen(true);
+                }
+              }}
+              aria-label={`View full details for ${lockedRepair.headline}`}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={{ duration: 0.16 }}
+              className="px-4 py-2.5 rounded-2xl bg-[#E6E8E4] hover:bg-[#DFE2DD] active:scale-[0.995] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)] transition-colors flex flex-col justify-between cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h2 className="font-display text-[17px] font-bold tracking-tight text-[#111315] leading-snug truncate">
+                      {lockedRepair.headline}
+                    </h2>
+                    {isServiceLocked && serviceRepairs.length > 1 && (
+                      <div className="inline-flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            cycleServiceRepair(1);
+                          }}
+                          aria-label="Older service entry"
+                          className="w-5 h-5 rounded-full bg-white/75 hover:bg-white text-[#111315] flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <ChevronLeft className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            cycleServiceRepair(-1);
+                          }}
+                          aria-label="Newer service entry"
+                          className="w-5 h-5 rounded-full bg-white/75 hover:bg-white text-[#111315] flex items-center justify-center transition-colors cursor-pointer"
+                        >
+                          <ChevronRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   <span className="font-display text-[17px] font-bold tabular-nums text-[#111315] shrink-0">
                     {formatRM(lockedRepair.cost)}
                   </span>
@@ -1451,150 +1696,97 @@ export function RepairsView({
                     {lockedRepair.notes}
                   </p>
                 )}
+              </div>
 
-                <div className="mt-1.5 flex items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] font-semibold text-[#5E646A] truncate">
-                    {lockedRepair.garage || ''}
-                  </span>
+              <div className="mt-1.5 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-[#111315] min-w-0">
+                  {lockedRepair.garage && (
+                    <>
+                      <MapPin className="w-3.5 h-3.5 text-[#5E646A] shrink-0" />
+                      <span className="truncate">{lockedRepair.garage}</span>
+                    </>
+                  )}
+                </span>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {isServiceLocked && serviceRepairs.length > 1 && (
-                      <div className="inline-flex items-center gap-0.5 mr-1">
-                        <button
-                          type="button"
-                          onClick={() => cycleServiceRepair(1)}
-                          aria-label="Older service entry"
-                          className="w-5 h-5 rounded-full bg-white/75 hover:bg-white text-[#111315] flex items-center justify-center cursor-pointer"
-                        >
-                          <ChevronLeft className="w-3 h-3" />
-                        </button>
-                        <span className="text-[10.5px] font-mono tabular-nums text-[#5E646A] px-0.5">
-                          {(activeServiceIndex >= 0 ? activeServiceIndex : 0) + 1}/
-                          {serviceRepairs.length}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => cycleServiceRepair(-1)}
-                          aria-label="Newer service entry"
-                          className="w-5 h-5 rounded-full bg-white/75 hover:bg-white text-[#111315] flex items-center justify-center cursor-pointer"
-                        >
-                          <ChevronRight className="w-3 h-3" />
-                        </button>
-                      </div>
-                    )}
-
-                    <span className="font-display text-[12px] font-semibold tracking-tight tabular-nums text-[#111315] whitespace-nowrap">
-                      {formatRenewalDate(lockedRepair.date)}
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(lockedRepair)}
-                      aria-label="Edit selected repair"
-                      className="w-6 h-6 rounded-full bg-white/75 hover:bg-white text-[#111315] flex items-center justify-center transition-colors cursor-pointer"
-                    >
-                      <Pencil className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-              </motion.div>
-            ) : isServiceLocked ? (
-              <motion.div
-                key="service-empty-box"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 4 }}
-                transition={{ duration: 0.16 }}
-                className="px-3.5 py-2.5 rounded-2xl bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)] flex items-center justify-between gap-3"
+                <span className="font-display text-[12px] font-semibold tracking-tight tabular-nums text-[#111315] whitespace-nowrap shrink-0">
+                  {formatRenewalDate(lockedRepair.date)}
+                </span>
+              </div>
+            </motion.div>
+          ) : isServiceLocked ? (
+            <motion.div
+              key="service-empty-box"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={{ duration: 0.16 }}
+              className="min-h-[76px] px-4 py-2.5 rounded-2xl bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)] flex items-center justify-between gap-3"
+            >
+              <div className="min-w-0">
+                <span className="font-mono text-[11px] font-semibold text-[#4E6A94] block">
+                  SERVICING
+                </span>
+                <p className="mt-1 font-display text-[16px] font-semibold text-[#111315] truncate">
+                  No servicing logged yet
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleOpenAdd('service-center')}
+                aria-label="Log servicing"
+                title="Log servicing"
+                className="w-10 h-10 rounded-full bg-[#111315] text-white flex items-center justify-center hover:bg-black/85 active:scale-[0.96] transition-all shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25"
               >
-                <div className="min-w-0">
-                  <span className="font-mono text-[11px] font-semibold text-[#4E6A94] block">
-                    SERVICING
-                  </span>
-                  <p className="mt-0.5 font-display text-[15px] font-semibold text-[#111315] truncate">
-                    No servicing logged yet
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleOpenAdd('service-center')}
-                  aria-label="Log servicing"
-                  title="Log servicing"
-                  className="w-9 h-9 rounded-full bg-[#111315] text-white flex items-center justify-center hover:bg-black/85 active:scale-[0.96] transition-all shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              </motion.div>
-            ) : (
-              <motion.div
-                key="all-repairs-summary"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: 4 }}
-                transition={{ duration: 0.16 }}
-                className="px-3.5 py-2.5 rounded-2xl bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)]"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] font-semibold text-[#5E646A]">
-                    ALL REPAIRS
-                  </span>
-                  <span className="font-display text-[13px] font-semibold tracking-tight tabular-nums text-[#111315]">
-                    {repairs.length} {repairs.length === 1 ? 'entry' : 'entries'}
-                  </span>
-                </div>
-                <div className="mt-0.5 flex items-baseline justify-between gap-2">
-                  <span className="font-display text-xl font-bold tabular-nums leading-none text-[#111315]">
-                    {formatRM(totalSpend)}
-                  </span>
-                </div>
-              </motion.div>
-            )}
-            </AnimatePresence>
-          </div>
+                <Plus className="w-4 h-4" />
+              </button>
+            </motion.div>
+          ) : (
+            <motion.button
+              key="all-repairs-summary"
+              type="button"
+              onClick={() => setSheetExpanded(true)}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={{ duration: 0.16 }}
+              aria-label="Open past repairs"
+              className="w-full min-h-[76px] text-left px-4 py-2.5 rounded-2xl bg-[#E6E8E4] hover:bg-[#DFE2DD] active:scale-[0.995] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)] transition-colors flex flex-col justify-start cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25"
+            >
+              <div className="flex items-center justify-between gap-2 w-full">
+                <span className="font-mono text-[11px] font-semibold text-[#5E646A]">
+                  ALL REPAIRS
+                </span>
+                <span className="w-6 h-6 rounded-full bg-white/75 flex items-center justify-center text-[#111315] shrink-0">
+                  <ChevronUp className="w-3.5 h-3.5" />
+                </span>
+              </div>
+
+              <div className="mt-1.5">
+                <span className="font-display text-2xl font-bold tabular-nums leading-none text-[#111315]">
+                  {formatRM(totalSpend)}
+                </span>
+              </div>
+            </motion.button>
+          )}
+          </AnimatePresence>
         </div>
       </section>
 
-      {/* Bottom Floating Rounded Gradient Card: Past Repairs */}
-      <div className="shrink-0 w-full px-4">
-        <section
-          aria-label="Past repairs summary"
-          className="relative w-full bg-gradient-to-br from-[#272B33] via-[#1B1E24] to-[#121418] text-white rounded-3xl ring-1 ring-inset ring-white/12 shadow-[0_12px_28px_-6px_rgba(17,19,21,0.32),0_2px_8px_rgba(17,19,21,0.14)] overflow-hidden shrink-0"
-        >
-          <button
-            type="button"
-            onClick={() => setSheetExpanded(true)}
-            className="w-full text-left px-4 py-2.5 cursor-pointer hover:bg-white/[0.04] active:scale-[0.995] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 shrink-0"
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-baseline gap-2 min-w-0">
-                <h2 className="font-display text-[15px] font-[450] tracking-tight text-white leading-none shrink-0">
-                  Past Repairs
-                </h2>
-                {latestRepair && (
-                  <span className="font-sans text-xs font-light text-white/60 tabular-nums truncate">
-                    {formatDaysAgoLabel(latestRepair.date)}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2.5 shrink-0">
-                <span className="text-xs font-medium text-white/75 tabular-nums">
-                  {latestRepair
-                    ? formatCompactMonthDay(latestRepair.date)
-                    : 'No entries'}
-                </span>
-                <span className="w-7 h-7 rounded-full bg-white/[0.12] ring-1 ring-inset ring-white/15 flex items-center justify-center text-white/90 shrink-0">
-                  <ChevronUp className="w-4 h-4" />
-                </span>
-              </div>
-            </div>
-          </button>
-        </section>
-      </div>
 
       {typeof document !== 'undefined'
-        ? createPortal(expandedModal, document.body)
-        : expandedModal}
+        ? createPortal(
+            <>
+              {expandedModal}
+              {selectedDetailModal}
+            </>,
+            document.body
+          )
+        : (
+          <>
+            {expandedModal}
+            {selectedDetailModal}
+          </>
+        )}
     </main>
   );
 }

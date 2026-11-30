@@ -25,6 +25,12 @@ export const INITIAL_CONTACTS: TyreContact[] = [
     phone: '03-8733 6666',
     notes: 'Kajang, Selangor · Also known as Lam b Gate Garage',
   },
+  {
+    id: 'contact-5',
+    company: 'DSH Specialist Car Centre',
+    phone: '+60 3-6201 7512',
+    notes: '19, Jalan 22a/70a, 50480 Kuala Lumpur',
+  },
 ];
 
 export const INITIAL_GARAGE: Record<CarId, CarProfile> = {
@@ -216,6 +222,18 @@ export const INITIAL_GARAGE: Record<CarId, CarProfile> = {
         garage: 'Lam Racing Auto Service',
         notes:
           'Invoice I-2407-031\nBrake pad RR (OEM): RM350.00\nBrake pad sensor: RM90.00\nLabour: RM20.00 (plus SST RM1.48)',
+      },
+      {
+        id: 'slk-rep-6',
+        date: '2024-06-11',
+        area: 'front-right',
+        pinX: 64,
+        pinY: 42,
+        headline: 'Steering Wheel Parts',
+        cost: 3255,
+        garage: 'DSH Specialist Car Centre, Sri Hartamas',
+        notes:
+          'Battery 58014 Vega: RM580.00\nRemote battery: RM15.00\nV-belt: RM460.00\nIdle pulley: RM350.00\nRepair steering lock: RM1,500.00\nLabour charges: RM350.00',
       },
       {
         id: 'slk-rep-1',

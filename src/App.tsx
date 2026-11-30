@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowLeftRight, Plus } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, Plus, RotateCw } from 'lucide-react';
 import { AnimatePresence } from 'motion/react';
 import { onAuthStateChanged, signInWithPopup, type User } from 'firebase/auth';
 import {
@@ -101,6 +101,30 @@ export default function App() {
   const [logModalInitialStep, setLogModalInitialStep] = useState<LogModalStep>('choose');
   const [addPurchaseOpen, setAddPurchaseOpen] = useState(false);
   const [addRepairOpen, setAddRepairOpen] = useState(false);
+  const [pendingContactQuery, setPendingContactQuery] = useState<{
+    name: string;
+    ts: number;
+  } | null>(null);
+  const [slkRoofDown, setSlkRoofDown] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('inflate_slk_roof_down') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSlkRoofDown = () => {
+    setSlkRoofDown((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('inflate_slk_roof_down', next ? '1' : '0');
+      } catch {
+        // Ignore storage restrictions
+      }
+      return next;
+    });
+  };
   const [shouldSkipBootSplash] = useState(() => {
     if (typeof window === 'undefined') return false;
     const now = Date.now();
@@ -579,6 +603,8 @@ export default function App() {
               onUpdateSavedTyre={handleUpdateSavedTyre}
               onDeleteSavedTyre={handleDeleteSavedTyre}
               onExpandedChange={setPurchasesExpanded}
+              initialContactQuery={pendingContactQuery}
+              onClearInitialContactQuery={() => setPendingContactQuery(null)}
             />
           </main>
         </>
@@ -597,6 +623,14 @@ export default function App() {
             onUpdateRepair={handleUpdateRepairLog}
             onDeleteRepair={handleDeleteRepairLog}
             onExpandedChange={setRepairsExpanded}
+            slkRoofDown={slkRoofDown}
+            onToggleSlkRoofDown={toggleSlkRoofDown}
+            onNavigateToContact={(garageName) => {
+              setLogExpanded(false);
+              setRepairsExpanded(false);
+              setPendingContactQuery({ name: garageName, ts: Date.now() });
+              setActiveTab('purchases');
+            }}
           />
         </>
       ) : (
@@ -610,10 +644,37 @@ export default function App() {
           {/* Top Section: Vehicle Title + Last Top-Up + Bird's-Eye Image + FL/FR/RL/RR Boxes */}
           <section className="flex-1 lg:flex-initial min-h-0 px-4 flex flex-col gap-2 lg:gap-3">
             <div className="shrink-0 px-0.5 space-y-0.5">
-              <div className="flex items-baseline justify-between gap-2">
-                <h1 className="font-display text-xl sm:text-2xl font-medium tracking-tight text-[#111315] leading-tight">
-                  {activeCar.displayTitle}
-                </h1>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h1 className="font-display text-xl sm:text-2xl font-medium tracking-tight text-[#111315] leading-tight truncate">
+                    {activeCar.displayTitle}
+                  </h1>
+                  {activeCar.id === 'slk250' && (
+                    <button
+                      type="button"
+                      onClick={toggleSlkRoofDown}
+                      aria-label={
+                        slkRoofDown
+                          ? 'Switch Mercedes SLK to roof up view'
+                          : 'Switch Mercedes SLK to roof down view'
+                      }
+                      aria-pressed={slkRoofDown}
+                      title={slkRoofDown ? 'Roof up view' : 'Roof down view'}
+                      className={`w-6 h-6 rounded-full border shadow-[0_2px_8px_rgba(17,19,21,0.06)] flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/30 ${
+                        slkRoofDown
+                          ? 'bg-[#111315] border-[#111315] text-white'
+                          : 'bg-white/80 border-black/10 text-[#111315] hover:bg-white'
+                      }`}
+                    >
+                      <RotateCw
+                        className={`w-3 h-3 transition-transform duration-300 ${
+                          slkRoofDown ? 'rotate-180' : 'rotate-0'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  )}
+                </div>
                 {daysSinceLastTopUp !== null && (
                   <span className="font-display text-xl sm:text-2xl font-light tracking-tight text-[#5E646A] tabular-nums leading-tight shrink-0">
                     {daysSinceLastTopUp === 0
@@ -647,6 +708,7 @@ export default function App() {
                 onSelectCorner={setSelectedCorner}
                 onUpdateRenewal={handleUpdateRenewal}
                 onDeleteCarWashLog={handleDeleteCarWashLog}
+                slkRoofDown={slkRoofDown}
                 onOpenLogWash={() => {
                   setLogExpanded(false);
                   setAddPurchaseOpen(false);
@@ -771,6 +833,7 @@ export default function App() {
           setLogModalOpen(false);
           setAddPurchaseOpen(false);
           setAddRepairOpen(false);
+          setPendingContactQuery(null);
           setActiveTab(tab);
         }}
         onOpenLog={() => {

@@ -54,6 +54,8 @@ interface PurchasesViewProps {
   onUpdateSavedTyre: (id: string, entry: Omit<SavedTyreOption, 'id'>) => Promise<void> | void;
   onDeleteSavedTyre: (id: string) => Promise<void> | void;
   onExpandedChange?: (hasExpanded: boolean) => void;
+  initialContactQuery?: { name: string; ts: number } | null;
+  onClearInitialContactQuery?: () => void;
 }
 
 function formatRM(amount: number): string {
@@ -398,6 +400,8 @@ export function PurchasesView({
   onUpdateSavedTyre,
   onDeleteSavedTyre,
   onExpandedChange,
+  initialContactQuery,
+  onClearInitialContactQuery,
 }: PurchasesViewProps) {
   const [showContactModal, setShowContactModal] = useState(false);
   const [purchaseLogExpanded, setPurchaseLogExpanded] = useState(false);
@@ -653,6 +657,13 @@ export function PurchasesView({
       setContactsExpanded(true);
     }
   };
+
+  useEffect(() => {
+    if (!initialContactQuery) return;
+    handleNavigateToContact(initialContactQuery.name);
+    onClearInitialContactQuery?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialContactQuery]);
 
   const sortedPurchases = [...car.purchaseLogs].sort((a, b) =>
     b.date.localeCompare(a.date)

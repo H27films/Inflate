@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
-import { MapPin, Maximize2, Minimize2, Plus, RotateCw, Trash2, X } from 'lucide-react';
+import { MapPin, Maximize2, Minimize2, Plus, Trash2, X } from 'lucide-react';
 import { CarId, CarProfile, CarRenewals, CORNER_LABELS, TyreCorner } from '../types';
 import {
   formatDaysBetween,
@@ -22,11 +22,11 @@ interface CarBirdsEyeViewProps {
   onUpdateRenewal: (field: keyof CarRenewals, date: string) => void;
   onDeleteCarWashLog?: (id: string) => void;
   onOpenLogWash?: () => void;
+  slkRoofDown?: boolean;
 }
 
 type CarVisualKey = CarId | 'slk250-open';
 
-const SLK_ROOF_DOWN_STORAGE_KEY = 'inflate_slk_roof_down';
 const WASH_PREVIEW_LIMIT = 5;
 
 const GLASS_WELL_CLASS =
@@ -595,18 +595,11 @@ export function CarBirdsEyeView({
   onUpdateRenewal,
   onDeleteCarWashLog,
   onOpenLogWash,
+  slkRoofDown = false,
 }: CarBirdsEyeViewProps) {
   const prefersReducedMotion = useReducedMotion();
   const [cutoutUrls, setCutoutUrls] = useState<Partial<Record<CarId, string>>>({});
   const [dirtyCutoutUrls, setDirtyCutoutUrls] = useState<Partial<Record<CarVisualKey, string>>>({});
-  const [slkRoofDown, setSlkRoofDown] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return window.localStorage.getItem(SLK_ROOF_DOWN_STORAGE_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
   const [roofSelected, setRoofSelected] = useState(false);
   const [isZoomedIn, setIsZoomedIn] = useState(false);
   const [keepClipped, setKeepClipped] = useState(false);
@@ -617,18 +610,6 @@ export function CarBirdsEyeView({
 
   const zoomedCorner: TyreCorner | null =
     isZoomedIn && selectedCorner ? selectedCorner : null;
-
-  const toggleSlkRoofDown = () => {
-    setSlkRoofDown((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(SLK_ROOF_DOWN_STORAGE_KEY, next ? '1' : '0');
-      } catch {
-        // Ignore storage restrictions
-      }
-      return next;
-    });
-  };
 
   useEffect(() => {
     setRoofSelected(false);
@@ -815,7 +796,7 @@ export function CarBirdsEyeView({
   const baseCarScale = car.id === 'fortuner' ? 0.9 : 1;
   const roofCarScale = car.id === 'fortuner' ? 0.72 : 0.76;
   const innerCarScale = isZoomed ? 1 : roofSelected ? roofCarScale : baseCarScale;
-  const widthFactor = car.id === 'fortuner' ? 1.07 : isSlkOpen ? 1.08 : 1;
+  const widthFactor = car.id === 'fortuner' ? 1.07 : isSlkOpen ? 1.14 : 1;
   const baseCarScaleX = baseCarScale * widthFactor;
 
   const recentReadings = zoomedCorner
@@ -1136,39 +1117,11 @@ export function CarBirdsEyeView({
                     top: car.id === 'slk250' ? '1.5%' : '7.5%',
                     left: '50%',
                   }}
-                  className={`absolute -translate-x-1/2 -translate-y-1/2 z-10 text-center w-max ${
-                    car.id === 'slk250' ? 'pointer-events-auto' : 'pointer-events-none'
-                  }`}
+                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-10 text-center w-max"
                 >
-                  <div className="relative inline-flex items-center">
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/75 backdrop-blur-md border border-white/90 ring-1 ring-black/[0.06] shadow-[0_2px_10px_rgba(17,19,21,0.06)] font-sans text-[11px] font-medium tracking-wide uppercase text-[#111315] whitespace-nowrap leading-none">
-                      {PLATE_NUMBERS[car.id]}
-                    </span>
-                    {car.id === 'slk250' && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleSlkRoofDown();
-                        }}
-                        aria-label={slkRoofDown ? 'Switch to roof up view' : 'Switch to roof down view'}
-                        aria-pressed={slkRoofDown}
-                        title={slkRoofDown ? 'Roof up view' : 'Roof down view'}
-                        className={`absolute left-full ml-1.5 w-6 h-6 rounded-full backdrop-blur-md border shadow-[0_2px_10px_rgba(17,19,21,0.08)] flex items-center justify-center transition-all cursor-pointer active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/30 ${
-                          slkRoofDown
-                            ? 'bg-[#111315] border-[#111315] text-white'
-                            : 'bg-white/80 border-white/90 ring-1 ring-black/[0.06] text-[#111315] hover:bg-white'
-                        }`}
-                      >
-                        <RotateCw
-                          className={`w-3 h-3 transition-transform duration-300 ${
-                            slkRoofDown ? 'rotate-180' : 'rotate-0'
-                          }`}
-                          aria-hidden="true"
-                        />
-                      </button>
-                    )}
-                  </div>
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/75 backdrop-blur-md border border-white/90 ring-1 ring-black/[0.06] shadow-[0_2px_10px_rgba(17,19,21,0.06)] font-sans text-[11px] font-medium tracking-wide uppercase text-[#111315] whitespace-nowrap leading-none">
+                    {PLATE_NUMBERS[car.id]}
+                  </span>
                 </motion.div>
 
                 <motion.div

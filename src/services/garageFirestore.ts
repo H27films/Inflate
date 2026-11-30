@@ -272,7 +272,7 @@ export async function ensureUserGarageSeeded(uid: string): Promise<void> {
 }
 
 async function seedInitialRepairsAndContactIfNeeded(uid: string): Promise<void> {
-  const seedFlag = `inflate_seeded_repairs_lam_v1_${uid}`;
+  const seedFlag = `inflate_seeded_repairs_dsh_v3_${uid}`;
   if (typeof window !== 'undefined' && window.localStorage.getItem(seedFlag) === '1') {
     return;
   }
@@ -306,6 +306,11 @@ async function seedInitialRepairsAndContactIfNeeded(uid: string): Promise<void> 
   const hasLamContact = existingContactsSnap.docs.some((d) => {
     const company = String(d.data().company ?? '').toLowerCase();
     return company.includes('lam racing') || company.includes('lam b gate');
+  });
+
+  const hasDshContact = existingContactsSnap.docs.some((d) => {
+    const company = String(d.data().company ?? '').toLowerCase();
+    return company.includes('dsh specialist');
   });
 
   const batch = writeBatch(db);
@@ -367,6 +372,27 @@ async function seedInitialRepairsAndContactIfNeeded(uid: string): Promise<void> 
     const contactPayload: Record<string, unknown> = {
       ownerId: uid,
       company: lamStarterContact.company.slice(0, 160),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (cleanPhone) contactPayload.phone = cleanPhone;
+    if (cleanNotes) contactPayload.notes = cleanNotes;
+    batch.set(contactRef, contactPayload);
+    hasWrites = true;
+  }
+
+  const dshStarterContact = INITIAL_CONTACTS.find((c) => c.id === 'contact-5');
+  if (
+    dshStarterContact &&
+    !hasDshContact &&
+    !existingContactsSnap.docs.some((d) => d.id === makeDocId(uid, dshStarterContact.id))
+  ) {
+    const contactRef = doc(db, 'contacts', makeDocId(uid, dshStarterContact.id));
+    const cleanPhone = sanitizeOptionalString(dshStarterContact.phone, 40);
+    const cleanNotes = sanitizeOptionalString(dshStarterContact.notes, 500);
+    const contactPayload: Record<string, unknown> = {
+      ownerId: uid,
+      company: dshStarterContact.company.slice(0, 160),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };

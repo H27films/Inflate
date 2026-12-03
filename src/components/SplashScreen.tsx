@@ -1,5 +1,6 @@
 import { motion, useReducedMotion } from 'motion/react';
 import { useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 
 const BRAND_LETTERS = ['I', 'N', 'F', 'L', 'A', 'T', 'E'];
 
@@ -16,6 +17,12 @@ export function SplashScreen({
 }: SplashScreenProps) {
   const prefersReducedMotion = useReducedMotion();
   const [logoError, setLogoError] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefreshSite = () => {
+    setRefreshing(true);
+    window.location.reload();
+  };
 
   useEffect(() => {
     if (!interactive || !onDismiss) return;
@@ -33,7 +40,7 @@ export function SplashScreen({
     <motion.div
       role={interactive ? 'button' : 'status'}
       tabIndex={interactive ? 0 : undefined}
-      aria-label={interactive ? 'Inflate intro screen. Tap anywhere to return' : 'Loading Inflate'}
+      aria-label={interactive ? 'Inflate intro screen' : 'Loading Inflate'}
       onClick={interactive ? onDismiss : undefined}
       initial={{ opacity: interactive ? 0 : 1 }}
       animate={{
@@ -243,29 +250,33 @@ export function SplashScreen({
         )}
       </div>
 
-      {/* Tap-to-return cue anchored at the bottom in black (interactive mode only) */}
+      {/* Round glassmorphism manual refresh button anchored at the bottom (interactive mode only) */}
       {interactive && (
-        <motion.p
-          initial={{ opacity: 0 }}
-          animate={
-            prefersReducedMotion
-              ? { opacity: 1 }
-              : { opacity: [0.65, 1, 0.65] }
-          }
-          transition={
-            prefersReducedMotion
-              ? { delay: 0.2, duration: 0.2 }
-              : {
-                  delay: 1.2,
-                  duration: 2.8,
-                  repeat: Infinity,
-                  ease: 'easeInOut',
-                }
-          }
-          className="absolute inset-x-0 bottom-[calc(2.25rem+env(safe-area-inset-bottom))] text-center text-xs font-medium tracking-wide text-[#111315]"
+        <motion.div
+          initial={{ opacity: 0, scale: 0.9 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{
+            delay: prefersReducedMotion ? 0.1 : 0.7,
+            duration: prefersReducedMotion ? 0.15 : 0.45,
+            ease: [0.22, 1, 0.36, 1],
+          }}
+          className="absolute inset-x-0 bottom-[calc(2.25rem+env(safe-area-inset-bottom))] flex justify-center pointer-events-none"
         >
-          Tap anywhere to return
-        </motion.p>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleRefreshSite();
+            }}
+            aria-label="Refresh site"
+            title="Refresh site"
+            className="pointer-events-auto w-11 h-11 rounded-full bg-gradient-to-b from-white/75 via-[#EFF1EE]/65 to-[#D9DDD7]/60 backdrop-blur-xl border border-white/80 shadow-[0_8px_24px_rgba(17,19,21,0.10),inset_0_1.5px_1.5px_rgba(255,255,255,0.95)] flex items-center justify-center text-[#111315] hover:from-white/90 hover:to-[#E8EBE7]/75 active:scale-95 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25"
+          >
+            <RefreshCw
+              className={`w-[18px] h-[18px] ${refreshing ? 'animate-spin' : ''}`}
+            />
+          </button>
+        </motion.div>
       )}
     </motion.div>
   );

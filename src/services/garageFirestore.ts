@@ -885,6 +885,7 @@ export function subscribeToUserGarage(
               ? Number(d.odometerKm)
               : INITIAL_GARAGE[carKey].odometerKm,
           tankCapacityLitres: INITIAL_GARAGE[carKey].tankCapacityLitres,
+          acquiredDate: INITIAL_GARAGE[carKey].acquiredDate,
         };
       });
       callbacks.onCars(next);

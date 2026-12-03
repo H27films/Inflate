@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowLeftRight, Check, Plus, RotateCw, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { onAuthStateChanged, signInWithPopup, type User } from 'firebase/auth';
@@ -18,7 +18,7 @@ import {
   TyreCorner,
 } from './types';
 import {
-  formatDisplayDate,
+  formatTyreAge,
   formatTyreAgeMonths,
   formatWeekdayMonthDay,
   getCornerPurchaseInfo,
@@ -106,6 +106,11 @@ export default function App() {
   const [selectedCorner, setSelectedCorner] = useState<TyreCorner | null>(null);
   const [roofSelected, setRoofSelected] = useState(false);
   const [fuelViewActive, setFuelViewActive] = useState(false);
+  const carStageRef = useRef<HTMLDivElement | null>(null);
+  const [carStageBounds, setCarStageBounds] = useState<{
+    padTop: number;
+    innerHeight: number;
+  }>({ padTop: 8, innerHeight: 0 });
   const [odometerModalOpen, setOdometerModalOpen] = useState(false);
   const [draftOdometerKm, setDraftOdometerKm] = useState('');
   const [logExpanded, setLogExpanded] = useState(false);
@@ -336,6 +341,9 @@ export default function App() {
           recommendedKpa: fallback.recommendedKpa,
           defaultSizes: fallback.defaultSizes,
           renewals: fallback.renewals,
+          odometerKm: fallback.odometerKm,
+          tankCapacityLitres: fallback.tankCapacityLitres,
+          acquiredDate: fallback.acquiredDate,
         }),
         pressureLogs: pressureLogsByCar[carId],
         purchaseLogs: purchaseLogsByCar[carId],
@@ -395,6 +403,30 @@ export default function App() {
     }
   }, [bootSplashFinished, introComplete, isBootHydrating]);
 
+  useEffect(() => {
+    const el = carStageRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rectHeight = el.getBoundingClientRect().height;
+      const cs = window.getComputedStyle(el);
+      const padTop = parseFloat(cs.paddingTop) || 0;
+      const padBottom = parseFloat(cs.paddingBottom) || 0;
+      const innerHeight = Math.max(0, Math.round(rectHeight - padTop - padBottom));
+      if (innerHeight > 0) {
+        setCarStageBounds((prev) =>
+          prev.padTop === Math.round(padTop) && prev.innerHeight === innerHeight
+            ? prev
+            : { padTop: Math.round(padTop), innerHeight }
+        );
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [user, isBootHydrating, isInteractiveSyncing, activeTab, activeCarId]);
+
   if (fatalError) {
     throw fatalError;
   }
@@ -426,6 +458,7 @@ export default function App() {
     setSelectedCorner(null);
     setRoofSelected(false);
     setFuelViewActive(false);
+    setLogSheetMode('pressure');
     setOdometerModalOpen(false);
   };
 
@@ -447,8 +480,11 @@ export default function App() {
   };
 
   const latestPressure = sortedPressureLogs[0] ?? null;
-  const daysSinceLastTopUp = latestPressure ? getDaysSince(latestPressure.date) : null;
   const latestFuel = sortedFuelLogs[0] ?? null;
+  const activeTopUpDate = fuelViewActive
+    ? latestFuel?.date ?? null
+    : latestPressure?.date ?? null;
+  const activeDaysSinceTopUp = activeTopUpDate ? getDaysSince(activeTopUpDate) : null;
   const tankCapacityLitres = activeCar.tankCapacityLitres ?? 52;
   const latestFuelLitres =
     latestFuel && latestFuel.pricePerLitre > 0
@@ -459,6 +495,40 @@ export default function App() {
       ? Math.max(4, Math.min(100, Math.round((latestFuelLitres / tankCapacityLitres) * 100)))
       : 0;
   const isPetrolLow = latestFuel ? petrolMeterFillPct <= 18 : false;
+  const formatRmCompact = (amount: number) =>
+    `RM${(Math.round(amount * 100) / 100).toLocaleString('en-MY', {
+      minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
+      maximumFractionDigits: 2,
+    })}`;
+  const carAgeLabel = formatTyreAge(
+    activeCar.acquiredDate ?? `${activeCar.year}-01-01`
+  );
+  const allRangeKm =
+    Math.round(
+      sortedFuelLogs.reduce((sum, entry) => {
+        if (entry.rangeKm === undefined || entry.rangeKm <= 0) return sum;
+        return sum + entry.rangeKm;
+      }, 0) * 10
+    ) / 10;
+  const allSpentRm =
+    Math.round(
+      sortedFuelLogs.reduce((sum, entry) => sum + (entry.cost > 0 ? entry.cost : 0), 0) * 100
+    ) / 100;
+  const allMeasuredTotals = sortedFuelLogs.reduce(
+    (acc, entry) => {
+      if (entry.rangeKm !== undefined && entry.rangeKm > 0 && entry.cost > 0) {
+        acc.km += entry.rangeKm;
+        acc.rm += entry.cost;
+      }
+      return acc;
+    },
+    { km: 0, rm: 0 }
+  );
+  const allKmPer10Rm =
+    allMeasuredTotals.rm > 0
+      ? ((allMeasuredTotals.km / allMeasuredTotals.rm) * 10).toFixed(1)
+      : null;
+
   const weekRangeKm =
     Math.round(
       sortedFuelLogs.reduce((sum, entry) => {
@@ -467,6 +537,32 @@ export default function App() {
         return diff >= 0 && diff < 7 ? sum + entry.rangeKm : sum;
       }, 0) * 10
     ) / 10;
+  const weekSpentRm =
+    Math.round(
+      sortedFuelLogs.reduce((sum, entry) => {
+        if (entry.cost <= 0) return sum;
+        const diff = getDaysSince(entry.date);
+        return diff >= 0 && diff < 7 ? sum + entry.cost : sum;
+      }, 0) * 100
+    ) / 100;
+
+  const weekMeasuredTotals = sortedFuelLogs.reduce(
+    (acc, entry) => {
+      if (entry.rangeKm === undefined || entry.rangeKm <= 0 || entry.cost <= 0) return acc;
+      const diff = getDaysSince(entry.date);
+      if (diff >= 0 && diff < 7) {
+        acc.km += entry.rangeKm;
+        acc.rm += entry.cost;
+      }
+      return acc;
+    },
+    { km: 0, rm: 0 }
+  );
+  const weekKmPer10Rm =
+    weekMeasuredTotals.rm > 0
+      ? ((weekMeasuredTotals.km / weekMeasuredTotals.rm) * 10).toFixed(1)
+      : null;
+
   const monthRangeKm =
     Math.round(
       sortedFuelLogs.reduce((sum, entry) => {
@@ -475,6 +571,30 @@ export default function App() {
         return diff >= 0 && diff < 30 ? sum + entry.rangeKm : sum;
       }, 0) * 10
     ) / 10;
+  const monthSpentRm =
+    Math.round(
+      sortedFuelLogs.reduce((sum, entry) => {
+        if (entry.cost <= 0) return sum;
+        const diff = getDaysSince(entry.date);
+        return diff >= 0 && diff < 30 ? sum + entry.cost : sum;
+      }, 0) * 100
+    ) / 100;
+  const monthMeasuredTotals = sortedFuelLogs.reduce(
+    (acc, entry) => {
+      if (entry.rangeKm === undefined || entry.rangeKm <= 0 || entry.cost <= 0) return acc;
+      const diff = getDaysSince(entry.date);
+      if (diff >= 0 && diff < 30) {
+        acc.km += entry.rangeKm;
+        acc.rm += entry.cost;
+      }
+      return acc;
+    },
+    { km: 0, rm: 0 }
+  );
+  const monthKmPer10Rm =
+    monthMeasuredTotals.rm > 0
+      ? ((monthMeasuredTotals.km / monthMeasuredTotals.rm) * 10).toFixed(1)
+      : null;
   const isCarFocused = selectedCorner !== null || roofSelected;
 
   const runFirestoreAction = (promise: Promise<void>) => {
@@ -774,13 +894,13 @@ export default function App() {
                     </button>
                   )}
                 </div>
-                {daysSinceLastTopUp !== null && (
+                {activeDaysSinceTopUp !== null && (
                   <span className="font-display text-xl sm:text-2xl font-light tracking-tight text-[#5E646A] tabular-nums leading-tight shrink-0">
-                    {daysSinceLastTopUp === 0
+                    {activeDaysSinceTopUp === 0
                       ? 'Today'
-                      : daysSinceLastTopUp === 1
+                      : activeDaysSinceTopUp === 1
                         ? '1 day'
-                        : `${daysSinceLastTopUp} days`}
+                        : `${activeDaysSinceTopUp} days`}
                   </span>
                 )}
               </div>
@@ -788,7 +908,7 @@ export default function App() {
                 <p className="text-xs text-[#5E646A] tabular-nums">
                   Last Top Up:{' '}
                   <span>
-                    {latestPressure ? formatWeekdayMonthDay(latestPressure.date) : '—'}
+                    {activeTopUpDate ? formatWeekdayMonthDay(activeTopUpDate) : '—'}
                   </span>
                 </p>
                 {selectedCorner && (
@@ -800,20 +920,30 @@ export default function App() {
             </div>
 
             {/* Bird's-Eye Car Image without box */}
-            <div className="flex-1 lg:flex-none min-h-[160px] max-h-[330px] md:max-h-[255px] lg:h-[clamp(180px,31dvh,310px)] lg:max-h-[310px] py-2 md:py-0 relative">
+            <div
+              ref={carStageRef}
+              className="flex-1 lg:flex-none min-h-[160px] max-h-[330px] md:max-h-[255px] lg:h-[clamp(180px,31dvh,310px)] lg:max-h-[310px] py-2 md:py-0 relative"
+            >
               {/* Minimalist Vertical Glassmorphism Petrol Bar below Top-Right Days Counter */}
               <motion.button
                 type="button"
                 onClick={() => {
+                  const nextFuelView = !fuelViewActive;
                   setSelectedCorner(null);
                   setRoofSelected(false);
-                  setFuelViewActive((prev) => !prev);
+                  setFuelViewActive(nextFuelView);
+                  setLogSheetMode(nextFuelView ? 'fuel' : 'pressure');
                 }}
                 initial={false}
                 animate={{
-                  height: isCarFocused ? 46 : 104,
+                  top: fuelViewActive ? carStageBounds.padTop : 2,
+                  height: fuelViewActive
+                    ? carStageBounds.innerHeight || 240
+                    : isCarFocused
+                      ? 46
+                      : 104,
                 }}
-                transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 28 }}
                 aria-pressed={fuelViewActive}
                 aria-label={
                   fuelViewActive
@@ -821,12 +951,12 @@ export default function App() {
                     : `Show fuel summary (${latestFuelLitres.toFixed(1)} of ${tankCapacityLitres} L)`
                 }
                 title={fuelViewActive ? 'Back to Tyre View' : 'Fuel Summary'}
-                className="group absolute top-0.5 -right-2 z-20 px-2 flex items-stretch justify-end cursor-pointer focus:outline-none"
+                className="group absolute -right-2 z-20 px-2 flex items-stretch justify-end cursor-pointer focus:outline-none"
               >
                 <span
                   className={`relative w-[11px] h-full rounded-full bg-gradient-to-b from-white/55 via-[#E6E9E5]/45 to-[#D9DDD8]/55 backdrop-blur-xl shadow-[0_6px_18px_rgba(17,19,21,0.08),inset_0_1px_1.5px_rgba(255,255,255,0.92),inset_0_-1px_2px_rgba(17,19,21,0.06)] group-active:scale-[0.95] transition-all overflow-hidden flex flex-col justify-end ${
                     fuelViewActive
-                      ? 'ring-2 ring-[#111315]/45'
+                      ? 'ring-1 ring-[#111315]/15'
                       : 'ring-1 ring-white/85 group-hover:ring-white'
                   }`}
                 >
@@ -840,6 +970,25 @@ export default function App() {
                         : 'bg-gradient-to-t from-[#111315]/82 via-[#23272E]/75 to-[#3D434C]/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.3)]'
                     }`}
                   />
+                  <AnimatePresence>
+                    {fuelViewActive && (
+                      <motion.span
+                        aria-hidden="true"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="pointer-events-none absolute inset-0 z-10"
+                      >
+                        {/* 3/4 mark */}
+                        <span className="absolute inset-x-[2px] bottom-[75%] h-[1px] bg-[#111315]/28 shadow-[0_0.5px_0_rgba(255,255,255,0.55)]" />
+                        {/* 1/2 mark */}
+                        <span className="absolute inset-x-[1px] bottom-[50%] h-[1.5px] bg-[#111315]/38 shadow-[0_0.5px_0_rgba(255,255,255,0.65)]" />
+                        {/* 1/4 mark */}
+                        <span className="absolute inset-x-[2px] bottom-[25%] h-[1px] bg-[#111315]/28 shadow-[0_0.5px_0_rgba(255,255,255,0.55)]" />
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
                   <span
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-y-0 left-0 w-[45%] bg-gradient-to-r from-white/35 to-transparent"
@@ -851,18 +1000,27 @@ export default function App() {
                 car={carWithSortedLogs}
                 selectedCorner={selectedCorner}
                 onSelectCorner={(corner) => {
-                  if (corner !== null) setFuelViewActive(false);
+                  if (corner !== null) {
+                    setFuelViewActive(false);
+                    setLogSheetMode('pressure');
+                  }
                   setSelectedCorner(corner);
                 }}
                 onUpdateRenewal={handleUpdateRenewal}
                 onDeleteCarWashLog={handleDeleteCarWashLog}
                 slkRoofDown={slkRoofDown}
                 onRoofSelectedChange={(sel) => {
-                  if (sel) setFuelViewActive(false);
+                  if (sel) {
+                    setFuelViewActive(false);
+                    setLogSheetMode('pressure');
+                  }
                   setRoofSelected(sel);
                 }}
                 fuelViewActive={fuelViewActive}
-                onExitFuelView={() => setFuelViewActive(false)}
+                onExitFuelView={() => {
+                  setFuelViewActive(false);
+                  setLogSheetMode('pressure');
+                }}
                 onOpenLogWash={() => {
                   setLogExpanded(false);
                   setAddPurchaseOpen(false);
@@ -875,41 +1033,7 @@ export default function App() {
             {/* 4 Bottom Boxes: Default FL/FR/RL/RR Tyre Cards OR Fuel Summary Boxes when Petrol Gauge clicked */}
             {fuelViewActive ? (
               <div className="shrink-0 mt-auto md:mt-0 pb-1.5 md:pb-0 grid grid-cols-2 gap-2.5">
-                {/* Top-Left: Last Top Up Amount & Date */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLogSheetMode('fuel');
-                    setLogExpanded(true);
-                  }}
-                  className="px-3 py-2.5 rounded-2xl text-left transition-all cursor-pointer bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)] hover:bg-[#DFE2DD]"
-                >
-                  <div className="flex items-center justify-between gap-1 whitespace-nowrap">
-                    <span className="font-mono text-[11px] font-semibold text-[#5E646A] shrink-0">
-                      Last Top Up
-                    </span>
-                    <span className="font-display text-[12px] font-semibold tracking-tight text-[#111315] tabular-nums truncate">
-                      {latestFuel ? formatDisplayDate(latestFuel.date) : '—'}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
-                    <span className="font-display text-xl font-bold tabular-nums leading-none">
-                      {latestFuel
-                        ? `RM${latestFuel.cost.toLocaleString('en-MY', {
-                            minimumFractionDigits: latestFuel.cost % 1 === 0 ? 0 : 2,
-                            maximumFractionDigits: 2,
-                          })}`
-                        : '—'}
-                    </span>
-                    <span className="font-mono text-[10.5px] sm:text-[11px] tracking-tight text-[#5E646A] tabular-nums whitespace-nowrap">
-                      {latestFuel && latestFuelLitres > 0
-                        ? `${latestFuelLitres.toFixed(1)}/${tankCapacityLitres}L`
-                        : `0/${tankCapacityLitres}L`}
-                    </span>
-                  </div>
-                </button>
-
-                {/* Top-Right: Total KM (Odometer) */}
+                {/* Top-Left: Odometer + Car Age */}
                 <button
                   type="button"
                   onClick={() => {
@@ -921,11 +1045,11 @@ export default function App() {
                   className="px-3 py-2.5 rounded-2xl text-left transition-all cursor-pointer bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)] hover:bg-[#DFE2DD]"
                 >
                   <div className="flex items-center justify-between gap-1 whitespace-nowrap">
-                    <span className="font-mono text-[11px] font-semibold text-[#5E646A] shrink-0">
-                      Total KM
-                    </span>
-                    <span className="font-display text-[12px] font-medium text-[#5E646A] whitespace-nowrap">
+                    <span className="font-display text-[12px] font-medium text-[#5E646A] shrink-0">
                       Odometer
+                    </span>
+                    <span className="font-display text-[13px] font-semibold tracking-tight text-[#111315] tabular-nums whitespace-nowrap">
+                      {carAgeLabel}
                     </span>
                   </div>
                   <div className="mt-0.5 flex items-baseline gap-1">
@@ -940,39 +1064,79 @@ export default function App() {
                   </div>
                 </button>
 
-                {/* Bottom-Left: Range Driven This Week */}
-                <div className="px-3 py-2.5 rounded-2xl text-left bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)]">
+                {/* Top-Right: All (Total KM driven, km/10RM, Total RM spent) */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLogSheetMode('fuel');
+                    setLogExpanded(true);
+                  }}
+                  className="px-3 py-2.5 rounded-2xl text-left transition-all cursor-pointer bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)] hover:bg-[#DFE2DD]"
+                >
                   <div className="flex items-center justify-between gap-1 whitespace-nowrap">
-                    <span className="font-mono text-[11px] font-semibold text-[#5E646A] shrink-0">
-                      This Week
+                    <span className="font-display text-[12px] font-medium text-[#5E646A] shrink-0">
+                      All
                     </span>
-                    <span className="font-display text-[12px] font-medium text-[#5E646A] tabular-nums whitespace-nowrap">
-                      7 days
+                    <span className="font-mono text-[10.5px] sm:text-[11px] tracking-tight text-[#5E646A] tabular-nums whitespace-nowrap">
+                      {allKmPer10Rm !== null ? `${allKmPer10Rm}/10rm` : '—'}
                     </span>
                   </div>
-                  <div className="mt-0.5 flex items-baseline gap-1">
-                    <span className="font-display text-xl font-bold tabular-nums leading-none">
-                      {weekRangeKm}
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <div className="flex items-baseline gap-1">
+                      <span className="font-display text-xl font-bold tabular-nums leading-none">
+                        {allRangeKm}
+                      </span>
+                      <span className="text-[11px] font-mono text-[#5E646A]">km</span>
+                    </div>
+                    <span className="font-display text-[12px] font-semibold tracking-tight text-[#111315] tabular-nums whitespace-nowrap">
+                      {formatRmCompact(allSpentRm)}
                     </span>
-                    <span className="text-[11px] font-mono text-[#5E646A]">km</span>
+                  </div>
+                </button>
+
+                {/* Bottom-Left: 7 days (Total KM & RM spent + km/10rm) */}
+                <div className="px-3 py-2.5 rounded-2xl text-left bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)]">
+                  <div className="flex items-center justify-between gap-1 whitespace-nowrap">
+                    <span className="font-display text-[12px] font-medium text-[#5E646A] shrink-0">
+                      7 days
+                    </span>
+                    <span className="font-mono text-[10.5px] sm:text-[11px] tracking-tight text-[#5E646A] tabular-nums whitespace-nowrap">
+                      {weekKmPer10Rm !== null ? `${weekKmPer10Rm}/10rm` : '—'}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <div className="flex items-baseline gap-1">
+                      <span className="font-display text-xl font-bold tabular-nums leading-none">
+                        {weekRangeKm}
+                      </span>
+                      <span className="text-[11px] font-mono text-[#5E646A]">km</span>
+                    </div>
+                    <span className="font-display text-[12px] font-semibold tracking-tight text-[#111315] tabular-nums whitespace-nowrap">
+                      {formatRmCompact(weekSpentRm)}
+                    </span>
                   </div>
                 </div>
 
-                {/* Bottom-Right: Range Driven This Month */}
+                {/* Bottom-Right: 30 days (Total KM & RM spent + km/10rm) */}
                 <div className="px-3 py-2.5 rounded-2xl text-left bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)]">
                   <div className="flex items-center justify-between gap-1 whitespace-nowrap">
-                    <span className="font-mono text-[11px] font-semibold text-[#5E646A] shrink-0">
-                      This Month
-                    </span>
-                    <span className="font-display text-[12px] font-medium text-[#5E646A] tabular-nums whitespace-nowrap">
+                    <span className="font-display text-[12px] font-medium text-[#5E646A] shrink-0">
                       30 days
                     </span>
-                  </div>
-                  <div className="mt-0.5 flex items-baseline gap-1">
-                    <span className="font-display text-xl font-bold tabular-nums leading-none">
-                      {monthRangeKm}
+                    <span className="font-mono text-[10.5px] sm:text-[11px] tracking-tight text-[#5E646A] tabular-nums whitespace-nowrap">
+                      {monthKmPer10Rm !== null ? `${monthKmPer10Rm}/10rm` : '—'}
                     </span>
-                    <span className="text-[11px] font-mono text-[#5E646A]">km</span>
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <div className="flex items-baseline gap-1">
+                      <span className="font-display text-xl font-bold tabular-nums leading-none">
+                        {monthRangeKm}
+                      </span>
+                      <span className="text-[11px] font-mono text-[#5E646A]">km</span>
+                    </div>
+                    <span className="font-display text-[12px] font-semibold tracking-tight text-[#111315] tabular-nums whitespace-nowrap">
+                      {formatRmCompact(monthSpentRm)}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -1068,7 +1232,12 @@ export default function App() {
               expanded={logExpanded}
               mode={logSheetMode}
               onChangeMode={setLogSheetMode}
-              onToggleExpanded={setLogExpanded}
+              onToggleExpanded={(next) => {
+                setLogExpanded(next);
+                if (!next) {
+                  setLogSheetMode(fuelViewActive ? 'fuel' : 'pressure');
+                }
+              }}
               onAddLog={handleAddPressureLog}
               onEditLog={handleEditPressureLog}
               onDeleteLog={handleDeletePressureLog}
@@ -1100,6 +1269,7 @@ export default function App() {
           setPendingContactQuery(null);
           setRoofSelected(false);
           setFuelViewActive(false);
+          setLogSheetMode('pressure');
           setActiveTab(tab);
         }}
         onOpenLog={() => {

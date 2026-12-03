@@ -46,6 +46,7 @@ export const INITIAL_GARAGE: Record<CarId, CarProfile> = {
     accentLabel: 'Obsidian Black',
     odometerKm: 220000,
     tankCapacityLitres: 52,
+    acquiredDate: '2015-06-01',
     recommendedKpa: {
       FL: 250,
       FR: 250,

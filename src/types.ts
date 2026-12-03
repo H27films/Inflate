@@ -142,6 +142,7 @@ export interface CarProfile {
   renewals?: CarRenewals;
   odometerKm?: number;
   tankCapacityLitres?: number;
+  acquiredDate?: string;
   pressureLogs: PressureLogEntry[];
   purchaseLogs: PurchaseLogEntry[];
   carWashLogs?: CarWashLogEntry[];

@@ -758,7 +758,7 @@ export function PressureLogSheet({
                   ) : (
                     <>
                       <ul className="divide-y divide-white/[0.08]">
-                        {visibleFuelLogs.map((entry) => {
+                        {visibleFuelLogs.map((entry, idx) => {
                           const isEditingRow = editingId === entry.id && showAddForm;
                           const litresNumeric =
                             entry.pricePerLitre > 0 && entry.cost > 0
@@ -766,12 +766,35 @@ export function PressureLogSheet({
                               : null;
                           const litresFilled =
                             litresNumeric !== null ? litresNumeric.toFixed(2) : null;
-                          const litresPer100 =
-                            litresNumeric !== null &&
+                          const kmPer10Rm =
+                            entry.cost > 0 &&
                             entry.rangeKm !== undefined &&
                             entry.rangeKm > 0
-                              ? ((litresNumeric / entry.rangeKm) * 100).toFixed(1)
+                              ? ((entry.rangeKm / entry.cost) * 10).toFixed(1)
                               : null;
+
+                          let estimatedRangeKm: number | null = null;
+                          if (entry.rangeKm === undefined && entry.cost > 0) {
+                            const priorTotals = fuelLogs.slice(idx + 1).reduce(
+                              (acc, prevEntry) => {
+                                if (
+                                  prevEntry.rangeKm !== undefined &&
+                                  prevEntry.rangeKm > 0 &&
+                                  prevEntry.cost > 0
+                                ) {
+                                  acc.km += prevEntry.rangeKm;
+                                  acc.rm += prevEntry.cost;
+                                }
+                                return acc;
+                              },
+                              { km: 0, rm: 0 }
+                            );
+                            if (priorTotals.rm > 0) {
+                              estimatedRangeKm = Math.round(
+                                (priorTotals.km / priorTotals.rm) * entry.cost
+                              );
+                            }
+                          }
 
                           return (
                             <li key={entry.id} className="py-1 first:pt-0 last:pb-0">
@@ -793,7 +816,7 @@ export function PressureLogSheet({
                                 }`}
                               >
                                 <div className="min-w-0 flex-1">
-                                  {/* Top Row: Date + RM + Range pill */}
+                                  {/* Top Row: Date + RM + Range (or Estimated Range) pill */}
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <span className="font-display font-semibold text-sm text-white">
                                       {formatDisplayDate(entry.date)}
@@ -804,10 +827,19 @@ export function PressureLogSheet({
                                     <span className="font-mono text-xs font-bold text-white tabular-nums">
                                       {formatRM(entry.cost)}
                                     </span>
-                                    {entry.rangeKm !== undefined && (
+                                    {entry.rangeKm !== undefined ? (
                                       <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.10] border border-white/[0.12] font-mono text-[11px] font-semibold tabular-nums text-white shrink-0">
                                         {entry.rangeKm} km
                                       </span>
+                                    ) : (
+                                      estimatedRangeKm !== null && (
+                                        <span
+                                          title="Estimated range from prior fill-ups"
+                                          className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.04] border border-dashed border-white/25 font-mono text-[11px] font-medium tabular-nums text-white/75 shrink-0"
+                                        >
+                                          ~{estimatedRangeKm} km
+                                        </span>
+                                      )
                                     )}
                                   </div>
 
@@ -828,11 +860,11 @@ export function PressureLogSheet({
                                     </div>
                                   )}
 
-                                  {/* Line 3: L/100 efficiency pill */}
-                                  {litresPer100 !== null && (
+                                  {/* Line 3: km per 10RM efficiency pill */}
+                                  {kmPer10Rm !== null && (
                                     <div className="mt-1.5">
-                                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/30 font-mono text-[11px] font-semibold tabular-nums text-amber-200">
-                                        {litresPer100} L/100
+                                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-500/20 border border-blue-400/40 font-mono text-[11px] font-semibold tabular-nums text-blue-200">
+                                        {kmPer10Rm} km / 10 rm
                                       </span>
                                     </div>
                                   )}
@@ -1226,13 +1258,12 @@ export function PressureLogSheet({
     <>
       {/* Compact Modern Rounded Gradient Summary Card */}
       <section
-        aria-label="Tyre pressure log summary"
+        aria-label={isFuelMode ? 'Fuel log summary' : 'Tyre pressure log summary'}
         className="relative w-full bg-gradient-to-br from-[#272B33] via-[#1B1E24] to-[#121418] text-white rounded-3xl ring-1 ring-inset ring-white/12 shadow-[0_12px_28px_-6px_rgba(17,19,21,0.32),0_2px_8px_rgba(17,19,21,0.14)] overflow-hidden shrink-0"
       >
         <button
           type="button"
           onClick={() => {
-            onChangeMode('pressure');
             onToggleExpanded(true);
           }}
           className="w-full text-left px-4 py-2.5 cursor-pointer hover:bg-white/[0.04] active:scale-[0.995] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-white/40 shrink-0"
@@ -1240,18 +1271,20 @@ export function PressureLogSheet({
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-baseline gap-2 min-w-0">
               <h2 className="font-display text-[15px] font-[450] tracking-tight text-white leading-none shrink-0">
-                Pressure Log
+                {isFuelMode ? 'Fuel Log' : 'Pressure Log'}
               </h2>
-              {latestLog && (
+              {activeHeaderLatest && (
                 <span className="font-sans text-xs font-light text-white/60 tabular-nums truncate">
-                  {formatDaysAgoLabel(latestLog.date)}
+                  {formatDaysAgoLabel(activeHeaderLatest.date)}
                 </span>
               )}
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0">
               <span className="text-xs font-medium text-white/75 tabular-nums">
-                {latestLog ? formatCompactMonthDay(latestLog.date) : 'No entries'}
+                {activeHeaderLatest
+                  ? formatCompactMonthDay(activeHeaderLatest.date)
+                  : 'No entries'}
               </span>
               <span className="w-7 h-7 rounded-full bg-white/[0.12] ring-1 ring-inset ring-white/15 flex items-center justify-center text-white/90 shrink-0">
                 <ChevronUp className="w-4 h-4" />

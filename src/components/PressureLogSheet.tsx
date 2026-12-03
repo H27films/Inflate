@@ -297,17 +297,31 @@ export function PressureLogSheet({
     setShowAddForm(false);
   };
 
+  const targetPreviousFuel =
+    !editingId
+      ? fuelLogs.find((entry) => entry.date <= fuelDate) ?? null
+      : null;
+
   const handleFuelSubmit = (e: FormEvent) => {
     e.preventDefault();
     const parsedCost = Number(fuelCostInput);
     const parsedPricePerLitre = Number(fuelPricePerLitreInput);
-    if (!Number.isFinite(parsedCost) || parsedCost <= 0) return;
-    if (!Number.isFinite(parsedPricePerLitre) || parsedPricePerLitre <= 0) return;
+    if (!Number.isFinite(parsedCost) || parsedCost <= 0 || parsedCost > 100000) return;
+    if (
+      !Number.isFinite(parsedPricePerLitre) ||
+      parsedPricePerLitre < 0.01 ||
+      parsedPricePerLitre > 100
+    ) {
+      return;
+    }
 
     const trimmedRange = fuelRangeInput.trim();
     const parsedRange = trimmedRange ? Number(trimmedRange) : undefined;
     const validRange =
-      parsedRange !== undefined && Number.isFinite(parsedRange) && parsedRange >= 0
+      parsedRange !== undefined &&
+      Number.isFinite(parsedRange) &&
+      parsedRange >= 0 &&
+      parsedRange <= 10000
         ? Math.round(parsedRange * 10) / 10
         : undefined;
 
@@ -317,19 +331,19 @@ export function PressureLogSheet({
         cost: Math.round(parsedCost * 100) / 100,
         pricePerLitre: Math.round(parsedPricePerLitre * 100) / 100,
         rangeKm: validRange,
-        station: fuelStation.trim() || undefined,
+        station: fuelStation.trim().slice(0, 160) || undefined,
       });
     } else {
       const previousRangeUpdate =
-        latestFuel && validRange !== undefined
-          ? { id: latestFuel.id, rangeKm: validRange }
+        targetPreviousFuel && validRange !== undefined
+          ? { id: targetPreviousFuel.id, rangeKm: validRange }
           : undefined;
       onAddFuelLog(
         {
           date: fuelDate,
           cost: Math.round(parsedCost * 100) / 100,
           pricePerLitre: Math.round(parsedPricePerLitre * 100) / 100,
-          station: fuelStation.trim() || undefined,
+          station: fuelStation.trim().slice(0, 160) || undefined,
         },
         previousRangeUpdate
       );
@@ -534,101 +548,159 @@ export function PressureLogSheet({
                         </button>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div>
-                          <label
-                            htmlFor="fuel-cost-rm"
-                            className="text-[11px] font-medium text-white/65 px-0.5 block"
-                          >
-                            Amount (RM)
-                          </label>
-                          <input
-                            id="fuel-cost-rm"
-                            type="text"
-                            inputMode="decimal"
-                            required
-                            placeholder="40.00"
-                            value={fuelCostInput}
-                            onChange={(e) =>
-                              setFuelCostInput(e.target.value.replace(/[^0-9.]/g, ''))
-                            }
-                            className={`mt-1 w-full h-10 px-3 rounded-xl ${DARK_GLASS_WELL_CLASS} text-xs font-mono font-semibold tabular-nums text-white placeholder:text-white/35 focus:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-all`}
-                          />
-                        </div>
-
-                        <div>
-                          <div className="flex items-center justify-between gap-1 px-0.5">
+                      {!editingId && (
+                        <div className="rounded-2xl p-3 bg-white/[0.05] border border-white/[0.10] space-y-2">
+                          <div className="flex items-baseline justify-between gap-2">
                             <label
-                              htmlFor="fuel-price-per-litre"
-                              className="text-[11px] font-medium text-white/65 block"
+                              htmlFor="fuel-range-km"
+                              className="text-[11px] font-semibold text-white/90 shrink-0"
                             >
-                              RM / Litre
+                              Previous range
                             </label>
-                            {previewLitres && (
-                              <span className="text-[10.5px] font-mono text-white/75 tabular-nums">
-                                {previewLitres} L
-                              </span>
-                            )}
+                            <span className="text-[11px] text-white/60 tabular-nums truncate text-right">
+                              {targetPreviousFuel
+                                ? `Adds to ${formatDisplayDate(targetPreviousFuel.date)} · ${formatRM(targetPreviousFuel.cost)}`
+                                : 'No earlier fill-up yet'}
+                            </span>
                           </div>
-                          <input
-                            id="fuel-price-per-litre"
-                            type="text"
-                            inputMode="decimal"
-                            required
-                            placeholder="2.05"
-                            value={fuelPricePerLitreInput}
-                            onChange={(e) =>
-                              setFuelPricePerLitreInput(e.target.value.replace(/[^0-9.]/g, ''))
-                            }
-                            className={`mt-1 w-full h-10 px-3 rounded-xl ${DARK_GLASS_WELL_CLASS} text-xs font-mono font-semibold tabular-nums text-white placeholder:text-white/35 focus:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-all`}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div>
-                          <span className="text-[11px] font-medium text-white/65 px-0.5 block">
-                            Date
-                          </span>
-                          <ArcDatePicker
-                            label="Fuel date"
-                            value={fuelDate}
-                            onChange={setFuelDate}
-                            iconClassName="w-3.5 h-3.5 text-white/60 shrink-0"
-                            buttonClassName={`mt-1 w-full h-10 px-3 rounded-xl ${DARK_GLASS_WELL_CLASS} text-xs font-mono text-white flex items-center justify-between gap-1.5 hover:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-all cursor-pointer`}
-                          />
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor="fuel-station-location"
-                            className="text-[11px] font-medium text-white/65 px-0.5 block"
-                          >
-                            Location
-                          </label>
-                          <div className="mt-1 flex items-center gap-1.5">
+                          <div className="relative">
                             <input
-                              id="fuel-station-location"
+                              id="fuel-range-km"
                               type="text"
-                              placeholder="e.g. Shell"
-                              value={fuelStation}
-                              onChange={(e) => setFuelStation(e.target.value)}
-                              className={`flex-1 min-w-0 h-10 px-3 rounded-xl ${DARK_GLASS_WELL_CLASS} text-xs text-white placeholder:text-white/35 focus:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-all`}
+                              inputMode="decimal"
+                              disabled={!targetPreviousFuel}
+                              placeholder={
+                                targetPreviousFuel
+                                  ? targetPreviousFuel.rangeKm !== undefined
+                                    ? `Saved: ${targetPreviousFuel.rangeKm} km`
+                                    : 'e.g. 58'
+                                  : 'Available on next fill-up'
+                              }
+                              value={fuelRangeInput}
+                              onChange={(e) =>
+                                setFuelRangeInput(e.target.value.replace(/[^0-9.]/g, ''))
+                              }
+                              className={`w-full h-10 pl-3 pr-10 rounded-xl ${DARK_GLASS_WELL_CLASS} text-xs font-mono font-semibold tabular-nums text-white placeholder:text-white/35 focus:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 disabled:opacity-45 disabled:cursor-not-allowed transition-all`}
                             />
-                            <button
-                              type="button"
-                              onClick={handleRequestFuelLocation}
-                              disabled={detectingFuelLoc}
-                              aria-label="Use current location"
-                              title="Use current location"
-                              className="w-10 h-10 rounded-xl bg-white text-[#111315] hover:bg-white/90 disabled:opacity-60 transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-white/45"
                             >
-                              {detectingFuelLoc ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <LocateFixed className="w-3.5 h-3.5" />
+                              km
+                            </span>
+                          </div>
+                          <p className="text-[10.5px] text-white/50 leading-snug">
+                            {targetPreviousFuel
+                              ? `Distance your ${formatRM(targetPreviousFuel.cost)} fill-up lasted before this one.`
+                              : 'Your next entry will record how far this fill-up lasted.'}
+                          </p>
+                        </div>
+                      )}
+
+                      <div className="space-y-2.5">
+                        {!editingId && (
+                          <span className="text-[11px] font-medium text-white/55 px-0.5 block">
+                            New fill-up
+                          </span>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <label
+                              htmlFor="fuel-cost-rm"
+                              className="text-[11px] font-medium text-white/65 px-0.5 block"
+                            >
+                              Amount (RM)
+                            </label>
+                            <input
+                              id="fuel-cost-rm"
+                              type="text"
+                              inputMode="decimal"
+                              required
+                              placeholder="40.00"
+                              value={fuelCostInput}
+                              onChange={(e) =>
+                                setFuelCostInput(e.target.value.replace(/[^0-9.]/g, ''))
+                              }
+                              className={`mt-1 w-full h-10 px-3 rounded-xl ${DARK_GLASS_WELL_CLASS} text-xs font-mono font-semibold tabular-nums text-white placeholder:text-white/35 focus:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-all`}
+                            />
+                          </div>
+
+                          <div>
+                            <div className="flex items-center justify-between gap-1 px-0.5">
+                              <label
+                                htmlFor="fuel-price-per-litre"
+                                className="text-[11px] font-medium text-white/65 block"
+                              >
+                                RM / Litre
+                              </label>
+                              {previewLitres && (
+                                <span className="text-[10.5px] font-mono text-white/75 tabular-nums">
+                                  {previewLitres} L
+                                </span>
                               )}
-                            </button>
+                            </div>
+                            <input
+                              id="fuel-price-per-litre"
+                              type="text"
+                              inputMode="decimal"
+                              required
+                              placeholder="3.46"
+                              value={fuelPricePerLitreInput}
+                              onChange={(e) =>
+                                setFuelPricePerLitreInput(e.target.value.replace(/[^0-9.]/g, ''))
+                              }
+                              className={`mt-1 w-full h-10 px-3 rounded-xl ${DARK_GLASS_WELL_CLASS} text-xs font-mono font-semibold tabular-nums text-white placeholder:text-white/35 focus:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-all`}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div>
+                            <span className="text-[11px] font-medium text-white/65 px-0.5 block">
+                              Date
+                            </span>
+                            <ArcDatePicker
+                              label="Fuel date"
+                              value={fuelDate}
+                              onChange={setFuelDate}
+                              iconClassName="w-3.5 h-3.5 text-white/60 shrink-0"
+                              buttonClassName={`mt-1 w-full h-10 px-3 rounded-xl ${DARK_GLASS_WELL_CLASS} text-xs font-mono text-white flex items-center justify-between gap-1.5 hover:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-all cursor-pointer`}
+                            />
+                          </div>
+
+                          <div>
+                            <label
+                              htmlFor="fuel-station-location"
+                              className="text-[11px] font-medium text-white/65 px-0.5 block"
+                            >
+                              Location
+                            </label>
+                            <div className="mt-1 flex items-center gap-1.5">
+                              <input
+                                id="fuel-station-location"
+                                type="text"
+                                maxLength={160}
+                                placeholder="e.g. Shell"
+                                value={fuelStation}
+                                onChange={(e) => setFuelStation(e.target.value)}
+                                className={`flex-1 min-w-0 h-10 px-3 rounded-xl ${DARK_GLASS_WELL_CLASS} text-xs text-white placeholder:text-white/35 focus:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-all`}
+                              />
+                              <button
+                                type="button"
+                                onClick={handleRequestFuelLocation}
+                                disabled={detectingFuelLoc}
+                                aria-label="Use current location"
+                                title="Use current location"
+                                className="w-10 h-10 rounded-xl bg-white text-[#111315] hover:bg-white/90 disabled:opacity-60 transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+                              >
+                                {detectingFuelLoc ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <LocateFixed className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -639,33 +711,33 @@ export function PressureLogSheet({
                         </p>
                       )}
 
-                      {(editingId !== null || latestFuel !== null) && (
+                      {editingId !== null && (
                         <div>
-                          <div className="flex items-center justify-between gap-2 px-0.5">
-                            <label
-                              htmlFor="fuel-range-km"
-                              className="text-[11px] font-medium text-white/65 block"
+                          <label
+                            htmlFor="fuel-range-km"
+                            className="text-[11px] font-medium text-white/65 px-0.5 block"
+                          >
+                            Range achieved (km, optional)
+                          </label>
+                          <div className="relative mt-1">
+                            <input
+                              id="fuel-range-km"
+                              type="text"
+                              inputMode="decimal"
+                              placeholder="e.g. 58"
+                              value={fuelRangeInput}
+                              onChange={(e) =>
+                                setFuelRangeInput(e.target.value.replace(/[^0-9.]/g, ''))
+                              }
+                              className={`w-full h-10 pl-3 pr-10 rounded-xl ${DARK_GLASS_WELL_CLASS} text-xs font-mono font-semibold tabular-nums text-white placeholder:text-white/35 focus:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-all`}
+                            />
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-white/45"
                             >
-                              {editingId
-                                ? 'Range achieved (km, optional)'
-                                : `Range from previous fill (${formatRM(latestFuel!.cost)}, km)`}
-                            </label>
+                              km
+                            </span>
                           </div>
-                          <input
-                            id="fuel-range-km"
-                            type="text"
-                            inputMode="decimal"
-                            placeholder={
-                              editingId
-                                ? 'e.g. 85'
-                                : `How far ${formatRM(latestFuel!.cost)} got you (km)`
-                            }
-                            value={fuelRangeInput}
-                            onChange={(e) =>
-                              setFuelRangeInput(e.target.value.replace(/[^0-9.]/g, ''))
-                            }
-                            className={`mt-1 w-full h-10 px-3 rounded-xl ${DARK_GLASS_WELL_CLASS} text-xs font-mono font-semibold tabular-nums text-white placeholder:text-white/35 focus:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-all`}
-                          />
                         </div>
                       )}
 
@@ -686,18 +758,19 @@ export function PressureLogSheet({
                   ) : (
                     <>
                       <ul className="divide-y divide-white/[0.08]">
-                        {visibleFuelLogs.map((entry, idx) => {
-                          const olderEntry = fuelLogs[idx + 1];
-                          const intervalLabel =
-                            idx === 0
-                              ? formatRelativeDays(entry.date)
-                              : olderEntry
-                                ? formatDaysBetween(entry.date, olderEntry.date)
-                                : formatRelativeDays(entry.date);
+                        {visibleFuelLogs.map((entry) => {
                           const isEditingRow = editingId === entry.id && showAddForm;
+                          const litresNumeric =
+                            entry.pricePerLitre > 0 && entry.cost > 0
+                              ? entry.cost / entry.pricePerLitre
+                              : null;
                           const litresFilled =
-                            entry.pricePerLitre > 0
-                              ? (entry.cost / entry.pricePerLitre).toFixed(2)
+                            litresNumeric !== null ? litresNumeric.toFixed(2) : null;
+                          const litresPer100 =
+                            litresNumeric !== null &&
+                            entry.rangeKm !== undefined &&
+                            entry.rangeKm > 0
+                              ? ((litresNumeric / entry.rangeKm) * 100).toFixed(1)
                               : null;
 
                           return (
@@ -720,7 +793,7 @@ export function PressureLogSheet({
                                 }`}
                               >
                                 <div className="min-w-0 flex-1">
-                                  {/* Top Row: Date + RM */}
+                                  {/* Top Row: Date + RM + Range pill */}
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <span className="font-display font-semibold text-sm text-white">
                                       {formatDisplayDate(entry.date)}
@@ -731,37 +804,38 @@ export function PressureLogSheet({
                                     <span className="font-mono text-xs font-bold text-white tabular-nums">
                                       {formatRM(entry.cost)}
                                     </span>
-                                    <span aria-hidden="true" className="text-white/35">
-                                      ·
-                                    </span>
-                                    <span className="text-xs text-white/55 tabular-nums">
-                                      {intervalLabel}
-                                    </span>
-                                  </div>
-
-                                  {/* Below Row: Location, Litres Filled, and Range */}
-                                  <div className="mt-1 flex items-center gap-2.5 flex-wrap text-xs text-white/75">
-                                    {entry.station && (
-                                      <span className="inline-flex items-center gap-1 text-white/85 font-medium">
-                                        <MapPin className="w-3 h-3 text-white/55 shrink-0" />
-                                        <span className="truncate max-w-[160px]">{entry.station}</span>
-                                      </span>
-                                    )}
-                                    {litresFilled && (
-                                      <span className="font-mono text-[11.5px] tabular-nums text-white/75">
-                                        {litresFilled} L
-                                        <span className="text-white/45">
-                                          {' '}
-                                          ({formatRM(entry.pricePerLitre)}/L)
-                                        </span>
-                                      </span>
-                                    )}
                                     {entry.rangeKm !== undefined && (
-                                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.10] border border-white/[0.12] font-mono text-[11px] font-semibold tabular-nums text-white">
+                                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.10] border border-white/[0.12] font-mono text-[11px] font-semibold tabular-nums text-white shrink-0">
                                         {entry.rangeKm} km
                                       </span>
                                     )}
                                   </div>
+
+                                  {/* Line 2: Location + Litres Filled */}
+                                  {(entry.station || litresFilled) && (
+                                    <div className="mt-1.5 flex items-center gap-2 flex-wrap text-xs text-white/75">
+                                      {entry.station && (
+                                        <span className="inline-flex items-center gap-1 text-white/85 font-medium min-w-0 max-w-[215px]">
+                                          <MapPin className="w-3 h-3 text-white/55 shrink-0" />
+                                          <span className="truncate">{entry.station}</span>
+                                        </span>
+                                      )}
+                                      {litresFilled && (
+                                        <span className="font-mono text-[11.5px] tabular-nums text-white/75 shrink-0">
+                                          {litresFilled} L
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {/* Line 3: L/100 efficiency pill */}
+                                  {litresPer100 !== null && (
+                                    <div className="mt-1.5">
+                                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/30 font-mono text-[11px] font-semibold tabular-nums text-amber-200">
+                                        {litresPer100} L/100
+                                      </span>
+                                    </div>
+                                  )}
                                 </div>
 
                                 <button

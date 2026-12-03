@@ -9,6 +9,7 @@ interface ArcDatePickerProps {
   onChange: (nextIsoDate: string) => void;
   label?: string;
   buttonClassName?: string;
+  iconClassName?: string;
   ariaLabel?: string;
 }
 
@@ -51,6 +52,7 @@ export const ArcDatePicker: React.FC<ArcDatePickerProps> = ({
   onChange,
   label,
   buttonClassName,
+  iconClassName,
   ariaLabel,
 }) => {
   const headingId = useId();
@@ -162,7 +164,7 @@ export const ArcDatePicker: React.FC<ArcDatePickerProps> = ({
         }
       >
         <span className="truncate font-medium tabular-nums">{formattedTrigger}</span>
-        <Calendar className="w-3.5 h-3.5 text-[#5E646A] shrink-0" />
+        <Calendar className={iconClassName || 'w-3.5 h-3.5 text-[#5E646A] shrink-0'} />
       </button>
 
       {typeof document !== 'undefined' &&

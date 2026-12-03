@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowLeftRight, Plus, RotateCw } from 'lucide-react';
-import { AnimatePresence } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { onAuthStateChanged, signInWithPopup, type User } from 'firebase/auth';
 import {
   CarId,
@@ -8,6 +8,7 @@ import {
   CarRenewals,
   CarWashLogEntry,
   CORNER_LABELS,
+  FuelLogEntry,
   PressureLogEntry,
   PurchaseLogEntry,
   RepairLogEntry,
@@ -27,12 +28,14 @@ import { auth, googleProvider } from './firebase';
 import {
   addCarWashLogRecord,
   addContactRecord,
+  addFuelLogRecord,
   addPressureLogRecord,
   addPurchaseLogRecord,
   addRepairLogRecord,
   addSavedTyreRecord,
   deleteCarWashLogRecord,
   deleteContactRecord,
+  deleteFuelLogRecord,
   deletePressureLogRecord,
   deletePurchaseLogRecord,
   deleteRepairLogRecord,
@@ -41,12 +44,13 @@ import {
   subscribeToUserGarage,
   updateCarRenewalsRecord,
   updateContactRecord,
+  updateFuelLogRecord,
   updatePressureLogRecord,
   updateRepairLogRecord,
   updateSavedTyreRecord,
 } from './services/garageFirestore';
 import { CarBirdsEyeView } from './components/CarBirdsEyeView';
-import { PressureLogSheet } from './components/PressureLogSheet';
+import { LogSheetMode, PressureLogSheet } from './components/PressureLogSheet';
 import { PurchasesView } from './components/PurchasesView';
 import { RepairsView } from './components/RepairsView';
 import { QuickLogModal, type LogModalStep } from './components/QuickLogModal';
@@ -83,6 +87,10 @@ export default function App() {
     slk250: [],
     fortuner: [],
   });
+  const [fuelLogsByCar, setFuelLogsByCar] = useState<Record<CarId, FuelLogEntry[]>>({
+    slk250: [],
+    fortuner: [],
+  });
   const [savedTyresByCar, setSavedTyresByCar] = useState<Record<CarId, SavedTyreOption[]>>({
     slk250: [],
     fortuner: [],
@@ -94,7 +102,9 @@ export default function App() {
   const [activeCarId, setActiveCarId] = useState<CarId>('slk250');
   const [activeTab, setActiveTab] = useState<ActiveTab>('garage');
   const [selectedCorner, setSelectedCorner] = useState<TyreCorner | null>(null);
+  const [roofSelected, setRoofSelected] = useState(false);
   const [logExpanded, setLogExpanded] = useState(false);
+  const [logSheetMode, setLogSheetMode] = useState<LogSheetMode>('pressure');
   const [purchasesExpanded, setPurchasesExpanded] = useState(false);
   const [repairsExpanded, setRepairsExpanded] = useState(false);
   const [logModalOpen, setLogModalOpen] = useState(false);
@@ -203,6 +213,7 @@ export default function App() {
       setPurchaseLogsByCar({ slk250: [], fortuner: [] });
       setCarWashLogsByCar({ slk250: [], fortuner: [] });
       setRepairLogsByCar({ slk250: [], fortuner: [] });
+      setFuelLogsByCar({ slk250: [], fortuner: [] });
       setSavedTyresByCar({ slk250: [], fortuner: [] });
       setSavedTyresSynced(false);
       setSavedTyresRulesPending(false);
@@ -264,6 +275,9 @@ export default function App() {
       onRepairLogs: (grouped) => {
         setRepairLogsByCar(grouped);
       },
+      onFuelLogs: (grouped) => {
+        setFuelLogsByCar(grouped);
+      },
       onContacts: (list) => {
         setContacts(list);
         contactsLoaded = true;
@@ -322,6 +336,7 @@ export default function App() {
         purchaseLogs: purchaseLogsByCar[carId],
         carWashLogs: carWashLogsByCar[carId],
         repairLogs: repairLogsByCar[carId],
+        fuelLogs: fuelLogsByCar[carId],
         savedTyres: savedTyresSynced
           ? savedTyresByCar[carId]
           : savedTyresRulesPending
@@ -334,7 +349,7 @@ export default function App() {
       slk250: buildCar('slk250'),
       fortuner: buildCar('fortuner'),
     };
-  }, [carsMeta, pressureLogsByCar, purchaseLogsByCar, carWashLogsByCar, repairLogsByCar, savedTyresByCar, savedTyresSynced, savedTyresRulesPending]);
+  }, [carsMeta, pressureLogsByCar, purchaseLogsByCar, carWashLogsByCar, repairLogsByCar, fuelLogsByCar, savedTyresByCar, savedTyresSynced, savedTyresRulesPending]);
 
   const handleGoogleSignIn = async () => {
     if (signingIn) return;
@@ -404,6 +419,7 @@ export default function App() {
     setAddRepairOpen(false);
     setActiveCarId(otherCarId);
     setSelectedCorner(null);
+    setRoofSelected(false);
   };
 
   const sortedPressureLogs = [...activeCar.pressureLogs].sort((a, b) =>
@@ -412,15 +428,27 @@ export default function App() {
   const sortedCarWashLogs = [...(activeCar.carWashLogs ?? [])].sort((a, b) =>
     b.date.localeCompare(a.date)
   );
+  const sortedFuelLogs = [...(activeCar.fuelLogs ?? [])].sort((a, b) =>
+    b.date.localeCompare(a.date)
+  );
 
   const carWithSortedLogs: CarProfile = {
     ...activeCar,
     pressureLogs: sortedPressureLogs,
     carWashLogs: sortedCarWashLogs,
+    fuelLogs: sortedFuelLogs,
   };
 
   const latestPressure = sortedPressureLogs[0] ?? null;
   const daysSinceLastTopUp = latestPressure ? getDaysSince(latestPressure.date) : null;
+  const latestFuel = sortedFuelLogs[0] ?? null;
+  const daysSinceLastFuel = latestFuel ? getDaysSince(latestFuel.date) : null;
+  const petrolMeterFillPct =
+    daysSinceLastFuel !== null
+      ? Math.max(18, Math.min(94, Math.round(92 - daysSinceLastFuel * 6.2)))
+      : 22;
+  const isPetrolLow = daysSinceLastFuel !== null ? daysSinceLastFuel >= 9 : false;
+  const isCarFocused = selectedCorner !== null || roofSelected;
 
   const runFirestoreAction = (promise: Promise<void>) => {
     promise.catch((err) => {
@@ -504,6 +532,23 @@ export default function App() {
 
   const handleDeleteRepairLog = (id: string) => {
     runFirestoreAction(deleteRepairLogRecord(id));
+  };
+
+  const handleAddFuelLog = (
+    entry: Omit<FuelLogEntry, 'id'>,
+    previousEntryRangeUpdate?: { id: string; rangeKm: number }
+  ) => {
+    runFirestoreAction(
+      addFuelLogRecord(user.uid, activeCarId, entry, previousEntryRangeUpdate)
+    );
+  };
+
+  const handleEditFuelLog = (id: string, entry: Omit<FuelLogEntry, 'id'>) => {
+    runFirestoreAction(updateFuelLogRecord(id, entry));
+  };
+
+  const handleDeleteFuelLog = (id: string) => {
+    runFirestoreAction(deleteFuelLogRecord(id));
   };
 
   return (
@@ -702,6 +747,40 @@ export default function App() {
 
             {/* Bird's-Eye Car Image without box */}
             <div className="flex-1 lg:flex-none min-h-[160px] max-h-[330px] md:max-h-[255px] lg:h-[clamp(180px,31dvh,310px)] lg:max-h-[310px] py-2 md:py-0 relative">
+              {/* Minimalist Vertical Glassmorphism Petrol Bar below Top-Right Days Counter */}
+              <motion.button
+                type="button"
+                onClick={() => {
+                  setLogSheetMode('fuel');
+                  setLogExpanded(true);
+                }}
+                initial={false}
+                animate={{
+                  height: isCarFocused ? 46 : 104,
+                }}
+                transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+                aria-label="Open fuel log"
+                title="Fuel Log"
+                className="group absolute top-0.5 -right-2 z-20 px-2 flex items-stretch justify-end cursor-pointer focus:outline-none"
+              >
+                <span className="relative w-[11px] h-full rounded-full bg-gradient-to-b from-white/55 via-[#E6E9E5]/45 to-[#D9DDD8]/55 backdrop-blur-xl ring-1 ring-white/85 shadow-[0_6px_18px_rgba(17,19,21,0.08),inset_0_1px_1.5px_rgba(255,255,255,0.92),inset_0_-1px_2px_rgba(17,19,21,0.06)] group-hover:ring-white group-active:scale-[0.95] transition-all overflow-hidden flex flex-col justify-end">
+                  <motion.span
+                    initial={false}
+                    animate={{ height: `${petrolMeterFillPct}%` }}
+                    transition={{ type: 'spring', stiffness: 280, damping: 28 }}
+                    className={`w-full rounded-full ${
+                      isPetrolLow
+                        ? 'bg-gradient-to-t from-[#B45309]/85 via-[#D97706]/80 to-[#F59E0B]/75 shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)]'
+                        : 'bg-gradient-to-t from-[#111315]/82 via-[#23272E]/75 to-[#3D434C]/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.3)]'
+                    }`}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-0 w-[45%] bg-gradient-to-r from-white/35 to-transparent"
+                  />
+                </span>
+              </motion.button>
+
               <CarBirdsEyeView
                 car={carWithSortedLogs}
                 selectedCorner={selectedCorner}
@@ -709,6 +788,7 @@ export default function App() {
                 onUpdateRenewal={handleUpdateRenewal}
                 onDeleteCarWashLog={handleDeleteCarWashLog}
                 slkRoofDown={slkRoofDown}
+                onRoofSelectedChange={setRoofSelected}
                 onOpenLogWash={() => {
                   setLogExpanded(false);
                   setAddPurchaseOpen(false);
@@ -807,10 +887,15 @@ export default function App() {
             <PressureLogSheet
               car={carWithSortedLogs}
               expanded={logExpanded}
+              mode={logSheetMode}
+              onChangeMode={setLogSheetMode}
               onToggleExpanded={setLogExpanded}
               onAddLog={handleAddPressureLog}
               onEditLog={handleEditPressureLog}
               onDeleteLog={handleDeletePressureLog}
+              onAddFuelLog={handleAddFuelLog}
+              onEditFuelLog={handleEditFuelLog}
+              onDeleteFuelLog={handleDeleteFuelLog}
             />
           </div>
           </main>
@@ -834,6 +919,7 @@ export default function App() {
           setAddPurchaseOpen(false);
           setAddRepairOpen(false);
           setPendingContactQuery(null);
+          setRoofSelected(false);
           setActiveTab(tab);
         }}
         onOpenLog={() => {

@@ -181,11 +181,10 @@ export const INITIAL_GARAGE: Record<CarId, CarProfile> = {
         area: 'engine-bay',
         pinX: 50,
         pinY: 27,
-        headline: 'Workshop Items (Pending Part Names)',
+        headline: 'Ignition Coil & Right Headlamp LED',
         cost: 428,
         garage: 'Lam Racing Auto Service',
-        notes:
-          'Chat note (14/09/2026, 15:52 · Lam b Gate Garage)\nItem 1 (unnamed): RM380.00\nItem 2 (unnamed): RM48.00',
+        notes: 'Ignition coil: RM380.00\nRight headlamp LED: RM48.00',
       },
       {
         id: 'slk-rep-4',
@@ -197,7 +196,7 @@ export const INITIAL_GARAGE: Record<CarId, CarProfile> = {
         cost: 1948,
         garage: 'Lam Racing Auto Service',
         notes:
-          'Invoice I-2601-039\nBattery AGM (OEM): RM890.00\nHeadlamp bulb, left: RM68.00\nService door lock, right: RM350.00\nLabour, specialist door open: RM450.00\nSport rim repair, right: RM190.00\nSST 8% on labour: RM33.33',
+          'Battery AGM (OEM): RM890.00\nHeadlamp bulb, left: RM68.00\nService door lock, right: RM350.00\nLabour, specialist door open: RM450.00\nSport rim repair, right: RM190.00\nSST 8% on labour: RM33.33',
       },
       {
         id: 'slk-rep-3',
@@ -209,7 +208,7 @@ export const INITIAL_GARAGE: Record<CarId, CarProfile> = {
         cost: 671,
         garage: 'Lam Racing Auto Service',
         notes:
-          'Invoice I-2509-057\nCastrol Edge Fully Synthetic 5W40 4L (×2 cans): RM578.00\nOil filter: RM68.00\nLabour to change engine oil: RM25.00 (plus SST RM1.85)',
+          'Castrol Edge Fully Synthetic 5W40 4L (×2 cans): RM578.00\nOil filter: RM68.00\nLabour to change engine oil: RM25.00 (plus SST RM1.85)',
       },
       {
         id: 'slk-rep-2',
@@ -221,7 +220,7 @@ export const INITIAL_GARAGE: Record<CarId, CarProfile> = {
         cost: 460,
         garage: 'Lam Racing Auto Service',
         notes:
-          'Invoice I-2407-031\nBrake pad RR (OEM): RM350.00\nBrake pad sensor: RM90.00\nLabour: RM20.00 (plus SST RM1.48)',
+          'Brake pad RR (OEM): RM350.00\nBrake pad sensor: RM90.00\nLabour: RM20.00 (plus SST RM1.48)',
       },
       {
         id: 'slk-rep-6',
@@ -245,7 +244,48 @@ export const INITIAL_GARAGE: Record<CarId, CarProfile> = {
         cost: 1776,
         garage: 'Lam Racing Auto Service',
         notes:
-          'Invoice I-2309-007\nCastrol Edge Fully Synthetic 5W40 4L (×2 cans): RM578.00\nOil filter: RM68.00\nLabour to change engine oil: RM30.00\nTransmission filter: RM380.00\nTransmission oil pan gasket: RM90.00\nTransmission fluid 1L (×5 units): RM450.00\nLabour to change auto filter & auto fluid: RM180.00',
+          'Castrol Edge Fully Synthetic 5W40 4L (×2 cans): RM578.00\nOil filter: RM68.00\nLabour to change engine oil: RM30.00\nTransmission filter: RM380.00\nTransmission oil pan gasket: RM90.00\nTransmission fluid 1L (×5 units): RM450.00\nLabour to change auto filter & auto fluid: RM180.00',
+      },
+    ],
+    fuelLogs: [
+      {
+        id: 'slk-fuel-5',
+        date: '2026-12-02',
+        station: 'PETRONAS Jalan Maar, Kuala Lumpur',
+        cost: 40,
+        pricePerLitre: 3.46,
+      },
+      {
+        id: 'slk-fuel-4',
+        date: '2026-11-29',
+        station: 'Shell, Malaysia',
+        cost: 50,
+        pricePerLitre: 3.46,
+        rangeKm: 95,
+      },
+      {
+        id: 'slk-fuel-3',
+        date: '2026-11-26',
+        station: 'Shell, Malaysia',
+        cost: 40,
+        pricePerLitre: 3.46,
+        rangeKm: 76,
+      },
+      {
+        id: 'slk-fuel-2',
+        date: '2026-11-22',
+        station: 'BHPETROL Jalan Maar, Kuala Lumpur',
+        cost: 50,
+        pricePerLitre: 3.46,
+        rangeKm: 110,
+      },
+      {
+        id: 'slk-fuel-1',
+        date: '2026-11-20',
+        station: 'PETRON SG Besi East, Kuala Lumpur',
+        cost: 30,
+        pricePerLitre: 3.46,
+        rangeKm: 48,
       },
     ],
   },
@@ -343,8 +383,7 @@ export const INITIAL_GARAGE: Record<CarId, CarProfile> = {
         headline: 'Air Conditioning Compressor',
         cost: 950,
         garage: 'Lam Racing Auto Service',
-        notes:
-          'Chat note (Lam b Gate Garage)\nAir conditioning compressor (used): RM950.00',
+        notes: 'Air conditioning compressor (used): RM950.00',
       },
       {
         id: 'fort-rep-1',
@@ -355,8 +394,7 @@ export const INITIAL_GARAGE: Record<CarId, CarProfile> = {
         headline: 'Century NS70L Battery',
         cost: 350,
         garage: 'Lam Racing Auto Service',
-        notes:
-          'Invoice 1-2503-081\nCentury NS70L battery (1-year warranty): RM350.00',
+        notes: 'Century NS70L battery (1-year warranty): RM350.00',
       },
     ],
   },

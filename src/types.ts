@@ -52,6 +52,15 @@ export interface CarWashLogEntry {
   location: string;
 }
 
+export interface FuelLogEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  cost: number; // Total RM paid
+  pricePerLitre: number; // RM per litre
+  rangeKm?: number; // Distance covered from this fill-up (entered at next refuel)
+  station?: string;
+}
+
 export type RepairArea =
   | 'service-center'
   | 'engine-bay'
@@ -135,6 +144,7 @@ export interface CarProfile {
   purchaseLogs: PurchaseLogEntry[];
   carWashLogs?: CarWashLogEntry[];
   repairLogs?: RepairLogEntry[];
+  fuelLogs?: FuelLogEntry[];
   savedTyres?: SavedTyreOption[];
 }
 

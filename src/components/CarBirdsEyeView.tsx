@@ -23,6 +23,7 @@ interface CarBirdsEyeViewProps {
   onDeleteCarWashLog?: (id: string) => void;
   onOpenLogWash?: () => void;
   slkRoofDown?: boolean;
+  onRoofSelectedChange?: (selected: boolean) => void;
 }
 
 type CarVisualKey = CarId | 'slk250-open';
@@ -596,6 +597,7 @@ export function CarBirdsEyeView({
   onDeleteCarWashLog,
   onOpenLogWash,
   slkRoofDown = false,
+  onRoofSelectedChange,
 }: CarBirdsEyeViewProps) {
   const prefersReducedMotion = useReducedMotion();
   const [cutoutUrls, setCutoutUrls] = useState<Partial<Record<CarId, string>>>({});
@@ -643,6 +645,10 @@ export function CarBirdsEyeView({
       setRoofSelected(false);
     }
   }, [selectedCorner]);
+
+  useEffect(() => {
+    onRoofSelectedChange?.(roofSelected);
+  }, [roofSelected, onRoofSelectedChange]);
 
   useEffect(() => {
     let active = true;

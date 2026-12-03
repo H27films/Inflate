@@ -359,6 +359,7 @@ export function RepairsView({
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [showAllEntries, setShowAllEntries] = useState(false);
+  const [expandedNoteIds, setExpandedNoteIds] = useState<Record<string, boolean>>({});
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
@@ -403,6 +404,7 @@ export function RepairsView({
     setSheetExpanded(false);
     setDetailModalOpen(false);
     setShowAllEntries(false);
+    setExpandedNoteIds({});
     setShowAddForm(false);
     setEditingId(null);
   }, [car.id]);
@@ -410,6 +412,7 @@ export function RepairsView({
   useEffect(() => {
     if (!sheetExpanded) {
       setShowAllEntries(false);
+      setExpandedNoteIds({});
       setShowAddForm(false);
       setEditingId(null);
     }
@@ -1095,9 +1098,34 @@ export function RepairsView({
                                 </div>
 
                                 {entry.notes && (
-                                  <p className="mt-1.5 text-xs text-[#5E646A] leading-relaxed whitespace-pre-line break-words">
-                                    {entry.notes}
-                                  </p>
+                                  <div className="mt-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setExpandedNoteIds((prev) => ({
+                                          ...prev,
+                                          [entry.id]: !prev[entry.id],
+                                        }));
+                                      }}
+                                      aria-expanded={Boolean(expandedNoteIds[entry.id])}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/65 hover:bg-white/90 text-[10.5px] font-medium text-[#4F555B] hover:text-[#111315] shadow-[inset_0_1px_1px_rgba(255,255,255,0.9)] transition-colors cursor-pointer"
+                                    >
+                                      <span>
+                                        {expandedNoteIds[entry.id] ? 'Hide parts & prices' : 'Parts & prices'}
+                                      </span>
+                                      <ChevronDown
+                                        className={`w-3 h-3 transition-transform duration-150 ${
+                                          expandedNoteIds[entry.id] ? 'rotate-180' : ''
+                                        }`}
+                                      />
+                                    </button>
+                                    {expandedNoteIds[entry.id] && (
+                                      <p className="mt-1.5 text-xs text-[#5E646A] leading-relaxed whitespace-pre-line break-words">
+                                        {entry.notes}
+                                      </p>
+                                    )}
+                                  </div>
                                 )}
                               </div>
 

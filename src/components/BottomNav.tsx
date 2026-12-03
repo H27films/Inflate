@@ -11,7 +11,7 @@ interface BottomNavProps {
   showBackdrop?: boolean;
 }
 
-function WheelIcon({
+export function WheelIcon({
   className = 'w-[27px] h-[27px]',
 }: {
   className?: string;

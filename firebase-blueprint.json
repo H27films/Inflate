@@ -515,6 +515,65 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "FuelLog": {
+      "title": "FuelLog",
+      "description": "A fuel/petrol refuel log entry recording RM cost, RM/litre price, optional location, and range km achieved from that fill-up.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the fuel log owner."
+        },
+        "carId": {
+          "type": "string",
+          "enum": ["slk250", "fortuner"]
+        },
+        "carDocId": {
+          "type": "string",
+          "description": "Document ID of the parent car document in /cars."
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "description": "Refuel date in YYYY-MM-DD format."
+        },
+        "cost": {
+          "type": "number",
+          "description": "Total petrol spend in RM."
+        },
+        "pricePerLitre": {
+          "type": "number",
+          "description": "Fuel price per litre in RM/L."
+        },
+        "rangeKm": {
+          "type": "number",
+          "description": "Distance driven (km) achieved from this fill-up, recorded on next refuel."
+        },
+        "station": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Optional petrol station or location name."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "carId",
+        "carDocId",
+        "date",
+        "cost",
+        "pricePerLitre",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -545,6 +604,10 @@
     "/repairLogs/{repairId}": {
       "schema": { "$ref": "#/entities/RepairLog" },
       "description": "Car-specific repair and servicing records owned by the authenticated user."
+    },
+    "/fuelLogs/{fuelId}": {
+      "schema": { "$ref": "#/entities/FuelLog" },
+      "description": "Car-specific petrol refuel logs (date, RM spend, RM/L price, range km, location) owned by the authenticated user."
     }
   }
 }

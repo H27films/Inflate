@@ -22,6 +22,7 @@ import {
   CarRenewals,
   CarWashLogEntry,
   CornerPressures,
+  FuelLogEntry,
   PressureLogEntry,
   PurchaseLogEntry,
   RepairArea,
@@ -145,6 +146,7 @@ export async function ensureUserGarageSeeded(uid: string): Promise<void> {
     }
     await seedSavedTyresIfEmpty(uid);
     await seedInitialRepairsAndContactIfNeeded(uid);
+    await seedInitialFuelLogsIfNeeded(uid);
     return;
   }
 
@@ -269,11 +271,17 @@ export async function ensureUserGarageSeeded(uid: string): Promise<void> {
 
   await seedSavedTyresIfEmpty(uid);
   await seedInitialRepairsAndContactIfNeeded(uid);
+  await seedInitialFuelLogsIfNeeded(uid);
 }
 
 async function seedInitialRepairsAndContactIfNeeded(uid: string): Promise<void> {
   const seedFlag = `inflate_seeded_repairs_dsh_v3_${uid}`;
-  if (typeof window !== 'undefined' && window.localStorage.getItem(seedFlag) === '1') {
+  const cleanNotesFlag = `inflate_cleaned_repairs_v4_${uid}`;
+  const alreadySeededV3 =
+    typeof window !== 'undefined' && window.localStorage.getItem(seedFlag) === '1';
+  const alreadyCleanedV4 =
+    typeof window !== 'undefined' && window.localStorage.getItem(cleanNotesFlag) === '1';
+  if (alreadySeededV3 && alreadyCleanedV4) {
     return;
   }
 
@@ -296,12 +304,15 @@ async function seedInitialRepairsAndContactIfNeeded(uid: string): Promise<void> 
   }
 
   const existingRepairIds = new Set(existingRepairsSnap.docs.map((d) => d.id));
-  const existingFingerprints = new Set(
-    existingRepairsSnap.docs.map((d) => {
-      const data = d.data();
-      return `${String(data.carId)}_${String(data.date)}_${Math.round(Number(data.cost) || 0)}`;
-    })
-  );
+  const existingDocsById = new Map(existingRepairsSnap.docs.map((d) => [d.id, d]));
+  const existingFingerprints = new Map<string, (typeof existingRepairsSnap.docs)[number]>();
+  for (const d of existingRepairsSnap.docs) {
+    const data = d.data();
+    const fp = `${String(data.carId)}_${String(data.date)}_${Math.round(Number(data.cost) || 0)}`;
+    if (!existingFingerprints.has(fp)) {
+      existingFingerprints.set(fp, d);
+    }
+  }
 
   const hasLamContact = existingContactsSnap.docs.some((d) => {
     const company = String(d.data().company ?? '').toLowerCase();
@@ -327,8 +338,36 @@ async function seedInitialRepairsAndContactIfNeeded(uid: string): Promise<void> 
         : new Date().toISOString().slice(0, 10);
       const cleanCost = Math.round(Math.max(0, Math.min(1000000, Number(repair.cost) || 0)) * 100) / 100;
       const fingerprint = `${carId}_${cleanDate}_${Math.round(cleanCost)}`;
+      const matchedDoc = existingDocsById.get(docId) ?? existingFingerprints.get(fingerprint);
 
-      if (existingRepairIds.has(docId) || existingFingerprints.has(fingerprint)) {
+      if (matchedDoc || existingRepairIds.has(docId)) {
+        if (!alreadyCleanedV4 && matchedDoc) {
+          const current = matchedDoc.data();
+          const curHeadline = String(current.headline ?? '');
+          const curNotes = String(current.notes ?? '');
+          const nextHeadline = (repair.headline.trim() || 'Repair').slice(0, 140);
+          const nextNotes = sanitizeOptionalString(repair.notes, 1500);
+          const needsNotesCleanup =
+            curNotes.startsWith('Invoice ') ||
+            curNotes.startsWith('Chat note ') ||
+            curNotes.includes('Item 1 (unnamed)');
+          const needsSep14Headline =
+            repair.id === 'slk-rep-5' && curHeadline === 'Workshop Items (Pending Part Names)';
+
+          if (needsNotesCleanup || needsSep14Headline) {
+            const docUpdates: Record<string, unknown> = {
+              updatedAt: serverTimestamp(),
+            };
+            if (needsSep14Headline) {
+              docUpdates.headline = nextHeadline;
+            }
+            if (needsNotesCleanup && nextNotes) {
+              docUpdates.notes = nextNotes;
+            }
+            batch.update(matchedDoc.ref, docUpdates);
+            hasWrites = true;
+          }
+        }
         continue;
       }
 
@@ -407,6 +446,87 @@ async function seedInitialRepairsAndContactIfNeeded(uid: string): Promise<void> 
       await batch.commit();
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'repairLogs/contacts');
+    }
+  }
+
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(seedFlag, '1');
+    window.localStorage.setItem(cleanNotesFlag, '1');
+  }
+}
+
+async function seedInitialFuelLogsIfNeeded(uid: string): Promise<void> {
+  const seedFlag = `inflate_seeded_fuel_slk_v1_${uid}`;
+  if (typeof window !== 'undefined' && window.localStorage.getItem(seedFlag) === '1') {
+    return;
+  }
+
+  let existingFuelSnap;
+  try {
+    existingFuelSnap = await getDocs(
+      query(collection(db, 'fuelLogs'), where('ownerId', '==', uid))
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'fuelLogs');
+  }
+
+  const existingIds = new Set(existingFuelSnap.docs.map((d) => d.id));
+  const existingFingerprints = new Set(
+    existingFuelSnap.docs.map((d) => {
+      const data = d.data();
+      return `${String(data.carId)}_${String(data.date)}_${Math.round((Number(data.cost) || 0) * 100)}`;
+    })
+  );
+
+  const batch = writeBatch(db);
+  let hasWrites = false;
+  const carIds: CarId[] = ['slk250', 'fortuner'];
+
+  for (const carId of carIds) {
+    const carDocId = makeDocId(uid, carId);
+    const starterFuelLogs = INITIAL_GARAGE[carId].fuelLogs ?? [];
+    for (const fuel of starterFuelLogs) {
+      const docId = makeDocId(uid, fuel.id);
+      const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(fuel.date)
+        ? fuel.date
+        : new Date().toISOString().slice(0, 10);
+      const cleanCost = Math.round(Math.max(0, Math.min(100000, Number(fuel.cost) || 0)) * 100) / 100;
+      const cleanPricePerLitre =
+        Math.round(Math.max(0.01, Math.min(100, Number(fuel.pricePerLitre) || 3.46)) * 100) / 100;
+      const cleanStation = sanitizeOptionalString(fuel.station, 160);
+      const cleanRange =
+        typeof fuel.rangeKm === 'number' && Number.isFinite(fuel.rangeKm) && fuel.rangeKm >= 0
+          ? Math.round(Math.min(10000, fuel.rangeKm) * 10) / 10
+          : undefined;
+      const fingerprint = `${carId}_${cleanDate}_${Math.round(cleanCost * 100)}`;
+
+      if (existingIds.has(docId) || existingFingerprints.has(fingerprint)) {
+        continue;
+      }
+
+      const payload: Record<string, unknown> = {
+        ownerId: uid,
+        carId,
+        carDocId,
+        date: cleanDate,
+        cost: cleanCost,
+        pricePerLitre: cleanPricePerLitre,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      if (cleanRange !== undefined) payload.rangeKm = cleanRange;
+      if (cleanStation) payload.station = cleanStation;
+
+      batch.set(doc(db, 'fuelLogs', docId), payload);
+      hasWrites = true;
+    }
+  }
+
+  if (hasWrites) {
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'fuelLogs');
     }
   }
 
@@ -696,6 +816,7 @@ export interface GarageSubscriptionsCallbacks {
   onPurchaseLogs: (purchasesByCar: Record<CarId, PurchaseLogEntry[]>) => void;
   onCarWashLogs?: (washesByCar: Record<CarId, CarWashLogEntry[]>) => void;
   onRepairLogs?: (repairsByCar: Record<CarId, RepairLogEntry[]>) => void;
+  onFuelLogs?: (fuelByCar: Record<CarId, FuelLogEntry[]>) => void;
   onContacts: (contacts: TyreContact[]) => void;
   onSavedTyres?: (tyresByCar: Record<CarId, SavedTyreOption[]>, syncedFromDb: boolean) => void;
   onSavedTyresRulesPending?: (pending: boolean) => void;
@@ -986,6 +1107,48 @@ export function subscribeToUserGarage(
     }
   );
 
+  const unsubFuelLogs = onSnapshot(
+    query(collection(db, 'fuelLogs'), where('ownerId', '==', uid)),
+    (snap) => {
+      const grouped: Record<CarId, FuelLogEntry[]> = { slk250: [], fortuner: [] };
+      const sortMeta = new Map<string, number>();
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        const carId = d.carId as CarId;
+        if (carId !== 'slk250' && carId !== 'fortuner') return;
+        const createdMillis =
+          typeof d.createdAt?.toMillis === 'function' ? d.createdAt.toMillis() : 0;
+        sortMeta.set(docSnap.id, createdMillis);
+        grouped[carId].push({
+          id: docSnap.id,
+          date: String(d.date),
+          cost: Number(d.cost ?? 0),
+          pricePerLitre: Number(d.pricePerLitre ?? 2.05),
+          ...(typeof d.rangeKm === 'number' && Number.isFinite(d.rangeKm)
+            ? { rangeKm: Number(d.rangeKm) }
+            : {}),
+          ...(d.station ? { station: String(d.station) } : {}),
+        });
+      });
+      const sortFuel = (list: FuelLogEntry[]) =>
+        list.sort(
+          (a, b) =>
+            b.date.localeCompare(a.date) ||
+            (sortMeta.get(b.id) ?? 0) - (sortMeta.get(a.id) ?? 0)
+        );
+      sortFuel(grouped.slk250);
+      sortFuel(grouped.fortuner);
+      callbacks.onFuelLogs?.(grouped);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, 'fuelLogs');
+      } catch (wrapped) {
+        callbacks.onError(wrapped as Error);
+      }
+    }
+  );
+
   return () => {
     unsubCars();
     unsubPressure();
@@ -994,6 +1157,7 @@ export function subscribeToUserGarage(
     unsubSavedTyres();
     unsubCarWashLogs();
     unsubRepairLogs();
+    unsubFuelLogs();
   };
 }
 
@@ -1228,6 +1392,106 @@ export async function deleteRepairLogRecord(id: string): Promise<void> {
   const path = `repairLogs/${id}`;
   try {
     await deleteDoc(doc(db, 'repairLogs', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function addFuelLogRecord(
+  uid: string,
+  carId: CarId,
+  entry: Omit<FuelLogEntry, 'id'>,
+  previousEntryRangeUpdate?: { id: string; rangeKm: number }
+): Promise<void> {
+  const id = makeDocId(uid, `fuel-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  const path = `fuelLogs/${id}`;
+  const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(entry.date)
+    ? entry.date
+    : new Date().toISOString().slice(0, 10);
+  const cleanCost = Math.round(Math.max(0, Math.min(100000, Number(entry.cost) || 0)) * 100) / 100;
+  const cleanPricePerLitre =
+    Math.round(Math.max(0.01, Math.min(100, Number(entry.pricePerLitre) || 2.05)) * 100) / 100;
+  const cleanStation = sanitizeOptionalString(entry.station, 160);
+  const cleanOwnRange =
+    typeof entry.rangeKm === 'number' && Number.isFinite(entry.rangeKm) && entry.rangeKm >= 0
+      ? Math.round(Math.min(10000, entry.rangeKm) * 10) / 10
+      : undefined;
+
+  const payload: Record<string, unknown> = {
+    ownerId: uid,
+    carId,
+    carDocId: makeDocId(uid, carId),
+    date: cleanDate,
+    cost: cleanCost,
+    pricePerLitre: cleanPricePerLitre,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (cleanOwnRange !== undefined) payload.rangeKm = cleanOwnRange;
+  if (cleanStation) payload.station = cleanStation;
+
+  const hasPrevRangeUpdate =
+    previousEntryRangeUpdate &&
+    typeof previousEntryRangeUpdate.rangeKm === 'number' &&
+    Number.isFinite(previousEntryRangeUpdate.rangeKm) &&
+    previousEntryRangeUpdate.rangeKm >= 0;
+
+  try {
+    if (hasPrevRangeUpdate) {
+      const cleanPrevRange =
+        Math.round(Math.min(10000, Math.max(0, previousEntryRangeUpdate.rangeKm)) * 10) / 10;
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'fuelLogs', id), payload);
+      batch.update(doc(db, 'fuelLogs', previousEntryRangeUpdate.id), {
+        rangeKm: cleanPrevRange,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    } else {
+      await setDoc(doc(db, 'fuelLogs', id), payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateFuelLogRecord(
+  id: string,
+  entry: Omit<FuelLogEntry, 'id'>
+): Promise<void> {
+  const path = `fuelLogs/${id}`;
+  const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(entry.date)
+    ? entry.date
+    : new Date().toISOString().slice(0, 10);
+  const cleanCost = Math.round(Math.max(0, Math.min(100000, Number(entry.cost) || 0)) * 100) / 100;
+  const cleanPricePerLitre =
+    Math.round(Math.max(0.01, Math.min(100, Number(entry.pricePerLitre) || 2.05)) * 100) / 100;
+  const cleanStation = sanitizeOptionalString(entry.station, 160);
+  const cleanRange =
+    typeof entry.rangeKm === 'number' && Number.isFinite(entry.rangeKm) && entry.rangeKm >= 0
+      ? Math.round(Math.min(10000, entry.rangeKm) * 10) / 10
+      : undefined;
+
+  const updates: Record<string, unknown | FieldValue> = {
+    date: cleanDate,
+    cost: cleanCost,
+    pricePerLitre: cleanPricePerLitre,
+    rangeKm: cleanRange ?? deleteField(),
+    station: cleanStation ?? deleteField(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await updateDoc(doc(db, 'fuelLogs', id), updates);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteFuelLogRecord(id: string): Promise<void> {
+  const path = `fuelLogs/${id}`;
+  try {
+    await deleteDoc(doc(db, 'fuelLogs', id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

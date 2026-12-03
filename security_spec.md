@@ -22,6 +22,11 @@ All application state is partitioned into four top-level collections ("tables"),
    - Stores tyre shop contacts (`company`, optional `website`, `phone`, `notes`).
    - Owner can read, create, update, and delete only their own records; `ownerId` and `createdAt` are immutable.
 
+5. `/fuelLogs/{fuelId}`
+   - Stores fuel refuel records (`date`, `cost`, `pricePerLitre`, optional `rangeKm`, optional `station`).
+   - Create requires valid parent `/cars/{carDocId}` owned by `request.auth.uid`.
+   - Owner can read, update, and delete only their own records; `ownerId`, `carId`, `carDocId`, `createdAt` are immutable.
+
 ## Security Invariants
 - Default deny (`allow read, write: if false;`) on all unmatched paths.
 - Authenticated + verified Google email required (`request.auth != null && request.auth.token.email_verified == true`).

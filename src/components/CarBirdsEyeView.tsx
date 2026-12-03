@@ -26,6 +26,7 @@ interface CarBirdsEyeViewProps {
   onRoofSelectedChange?: (selected: boolean) => void;
   fuelViewActive?: boolean;
   onExitFuelView?: () => void;
+  onCarVerticalBoundsChange?: (bounds: { topFrac: number; bottomFrac: number }) => void;
 }
 
 type CarVisualKey = CarId | 'slk250-open';
@@ -266,6 +267,69 @@ function processCarAsset(carId: CarId): Promise<string> {
     };
     img.onerror = () => reject(new Error('Failed to load car image'));
     img.src = SOURCE_IMAGES[carId];
+  });
+}
+
+const verticalBoundsCache = new Map<string, { topFrac: number; bottomFrac: number }>();
+
+function measureImageVerticalBounds(
+  src: string
+): Promise<{ topFrac: number; bottomFrac: number }> {
+  const cached = verticalBoundsCache.get(src);
+  if (cached) return Promise.resolve(cached);
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const natW = img.naturalWidth;
+      const natH = img.naturalHeight;
+      if (!natW || !natH) {
+        resolve({ topFrac: 0.04, bottomFrac: 0.96 });
+        return;
+      }
+      const scale = Math.min(1, 320 / natH);
+      const w = Math.max(1, Math.round(natW * scale));
+      const h = Math.max(1, Math.round(natH * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve({ topFrac: 0.04, bottomFrac: 0.96 });
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      const { data } = ctx.getImageData(0, 0, w, h);
+      let minY = h;
+      let maxY = -1;
+      for (let y = 0; y < h; y++) {
+        const rowOffset = y * w * 4;
+        for (let x = 0; x < w; x++) {
+          const i = rowOffset + x * 4;
+          const a = data[i + 3];
+          if (a < 130) continue;
+          const lum = (data[i] + data[i + 1] + data[i + 2]) / 3;
+          // Skip solid white un-cutout margins while keeping pearl-white car body pixels inside outline
+          if (a === 255 && lum > 246) continue;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+          break;
+        }
+      }
+      if (maxY < minY) {
+        resolve({ topFrac: 0.04, bottomFrac: 0.96 });
+        return;
+      }
+      const bounds = {
+        topFrac: Math.max(0, minY / h),
+        bottomFrac: Math.min(1, (maxY + 1) / h),
+      };
+      verticalBoundsCache.set(src, bounds);
+      resolve(bounds);
+    };
+    img.onerror = () => resolve({ topFrac: 0.04, bottomFrac: 0.96 });
+    img.src = src;
   });
 }
 
@@ -602,6 +666,7 @@ export function CarBirdsEyeView({
   onRoofSelectedChange,
   fuelViewActive = false,
   onExitFuelView,
+  onCarVerticalBoundsChange,
 }: CarBirdsEyeViewProps) {
   const prefersReducedMotion = useReducedMotion();
   const [cutoutUrls, setCutoutUrls] = useState<Partial<Record<CarId, string>>>({});
@@ -808,6 +873,21 @@ export function CarBirdsEyeView({
   const innerCarScale = isZoomed ? 1 : roofSelected ? roofCarScale : baseCarScale;
   const widthFactor = car.id === 'fortuner' ? 1.07 : isSlkOpen ? 1.14 : 1;
   const baseCarScaleX = baseCarScale * widthFactor;
+
+  useEffect(() => {
+    if (!onCarVerticalBoundsChange) return;
+    let active = true;
+    measureImageVerticalBounds(activeSrc).then(({ topFrac, bottomFrac }) => {
+      if (!active) return;
+      onCarVerticalBoundsChange({
+        topFrac: 0.5 + (topFrac - 0.5) * baseCarScale,
+        bottomFrac: 0.5 + (bottomFrac - 0.5) * baseCarScale,
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeSrc, baseCarScale, onCarVerticalBoundsChange]);
 
   const recentReadings = zoomedCorner
     ? car.pressureLogs.slice(0, 3).map((entry) => {

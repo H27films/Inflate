@@ -1,4 +1,12 @@
-import { CarId, CarProfile, PurchaseLogEntry, TyreContact, TyreCorner, TYRE_CORNERS } from '../types';
+import {
+  CarId,
+  CarProfile,
+  FuelLogEntry,
+  PurchaseLogEntry,
+  TyreContact,
+  TyreCorner,
+  TYRE_CORNERS,
+} from '../types';
 
 export const INITIAL_CONTACTS: TyreContact[] = [
   {
@@ -662,3 +670,28 @@ export function detectCurrentLocationName(): Promise<string> {
     );
   });
 }
+
+export function getFuelEstimatedRangeMap(
+  sortedLogsNewestFirst: FuelLogEntry[]
+): Record<string, number> {
+  const estimates: Record<string, number> = {};
+  for (let i = 0; i < sortedLogsNewestFirst.length; i++) {
+    const entry = sortedLogsNewestFirst[i];
+    if (entry.rangeKm !== undefined || entry.cost <= 0) continue;
+
+    let priorKm = 0;
+    let priorRm = 0;
+    for (let j = i + 1; j < sortedLogsNewestFirst.length; j++) {
+      const prev = sortedLogsNewestFirst[j];
+      if (prev.rangeKm !== undefined && prev.rangeKm > 0 && prev.cost > 0) {
+        priorKm += prev.rangeKm;
+        priorRm += prev.cost;
+      }
+    }
+    if (priorRm > 0) {
+      estimates[entry.id] = Math.round((priorKm / priorRm) * entry.cost);
+    }
+  }
+  return estimates;
+}
+

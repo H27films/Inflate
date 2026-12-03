@@ -33,6 +33,7 @@ import {
   formatDaysBetween,
   formatDisplayDate,
   formatRelativeDays,
+  getFuelEstimatedRangeMap,
   getTodayIso,
 } from '../data/initialGarage';
 import { ArcDatePicker } from './ArcDatePicker';
@@ -103,6 +104,7 @@ export function PressureLogSheet({
   const latestLog = car.pressureLogs[0] ?? null;
   const fuelLogs = car.fuelLogs ?? [];
   const latestFuel = fuelLogs[0] ?? null;
+  const estimatedFuelRanges = getFuelEstimatedRangeMap(fuelLogs);
 
   // Pressure Log Form State
   const [date, setDate] = useState(getTodayIso());
@@ -758,7 +760,7 @@ export function PressureLogSheet({
                   ) : (
                     <>
                       <ul className="divide-y divide-white/[0.08]">
-                        {visibleFuelLogs.map((entry, idx) => {
+                        {visibleFuelLogs.map((entry) => {
                           const isEditingRow = editingId === entry.id && showAddForm;
                           const litresNumeric =
                             entry.pricePerLitre > 0 && entry.cost > 0
@@ -772,29 +774,10 @@ export function PressureLogSheet({
                             entry.rangeKm > 0
                               ? ((entry.rangeKm / entry.cost) * 10).toFixed(1)
                               : null;
-
-                          let estimatedRangeKm: number | null = null;
-                          if (entry.rangeKm === undefined && entry.cost > 0) {
-                            const priorTotals = fuelLogs.slice(idx + 1).reduce(
-                              (acc, prevEntry) => {
-                                if (
-                                  prevEntry.rangeKm !== undefined &&
-                                  prevEntry.rangeKm > 0 &&
-                                  prevEntry.cost > 0
-                                ) {
-                                  acc.km += prevEntry.rangeKm;
-                                  acc.rm += prevEntry.cost;
-                                }
-                                return acc;
-                              },
-                              { km: 0, rm: 0 }
-                            );
-                            if (priorTotals.rm > 0) {
-                              estimatedRangeKm = Math.round(
-                                (priorTotals.km / priorTotals.rm) * entry.cost
-                              );
-                            }
-                          }
+                          const estimatedRangeKm =
+                            entry.rangeKm === undefined
+                              ? estimatedFuelRanges[entry.id] ?? null
+                              : null;
 
                           return (
                             <li key={entry.id} className="py-1 first:pt-0 last:pb-0">

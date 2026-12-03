@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowLeftRight, Check, Plus, RotateCw, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { onAuthStateChanged, signInWithPopup, type User } from 'firebase/auth';
@@ -23,6 +23,7 @@ import {
   formatWeekdayMonthDay,
   getCornerPurchaseInfo,
   getDaysSince,
+  getFuelEstimatedRangeMap,
   INITIAL_GARAGE,
 } from './data/initialGarage';
 import { auth, googleProvider } from './firebase';
@@ -111,6 +112,21 @@ export default function App() {
     padTop: number;
     innerHeight: number;
   }>({ padTop: 8, innerHeight: 0 });
+  const [carVerticalBounds, setCarVerticalBounds] = useState<{
+    topFrac: number;
+    bottomFrac: number;
+  }>({ topFrac: 0.05, bottomFrac: 0.96 });
+  const handleCarVerticalBoundsChange = useCallback(
+    (bounds: { topFrac: number; bottomFrac: number }) => {
+      setCarVerticalBounds((prev) =>
+        Math.abs(prev.topFrac - bounds.topFrac) < 0.002 &&
+        Math.abs(prev.bottomFrac - bounds.bottomFrac) < 0.002
+          ? prev
+          : bounds
+      );
+    },
+    []
+  );
   const [odometerModalOpen, setOdometerModalOpen] = useState(false);
   const [draftOdometerKm, setDraftOdometerKm] = useState('');
   const [logExpanded, setLogExpanded] = useState(false);
@@ -503,11 +519,17 @@ export default function App() {
   const carAgeLabel = formatTyreAge(
     activeCar.acquiredDate ?? `${activeCar.year}-01-01`
   );
+  const estimatedFuelRanges = getFuelEstimatedRangeMap(sortedFuelLogs);
+  const getEffectiveRangeKm = (entry: FuelLogEntry): number | null => {
+    if (entry.rangeKm !== undefined && entry.rangeKm > 0) return entry.rangeKm;
+    const est = estimatedFuelRanges[entry.id];
+    return est !== undefined && est > 0 ? est : null;
+  };
   const allRangeKm =
     Math.round(
       sortedFuelLogs.reduce((sum, entry) => {
-        if (entry.rangeKm === undefined || entry.rangeKm <= 0) return sum;
-        return sum + entry.rangeKm;
+        const km = getEffectiveRangeKm(entry);
+        return km !== null ? sum + km : sum;
       }, 0) * 10
     ) / 10;
   const allSpentRm =
@@ -532,9 +554,10 @@ export default function App() {
   const weekRangeKm =
     Math.round(
       sortedFuelLogs.reduce((sum, entry) => {
-        if (entry.rangeKm === undefined || entry.rangeKm <= 0) return sum;
+        const km = getEffectiveRangeKm(entry);
+        if (km === null) return sum;
         const diff = getDaysSince(entry.date);
-        return diff >= 0 && diff < 7 ? sum + entry.rangeKm : sum;
+        return diff >= 0 && diff < 7 ? sum + km : sum;
       }, 0) * 10
     ) / 10;
   const weekSpentRm =
@@ -545,7 +568,6 @@ export default function App() {
         return diff >= 0 && diff < 7 ? sum + entry.cost : sum;
       }, 0) * 100
     ) / 100;
-
   const weekMeasuredTotals = sortedFuelLogs.reduce(
     (acc, entry) => {
       if (entry.rangeKm === undefined || entry.rangeKm <= 0 || entry.cost <= 0) return acc;
@@ -566,9 +588,10 @@ export default function App() {
   const monthRangeKm =
     Math.round(
       sortedFuelLogs.reduce((sum, entry) => {
-        if (entry.rangeKm === undefined || entry.rangeKm <= 0) return sum;
+        const km = getEffectiveRangeKm(entry);
+        if (km === null) return sum;
         const diff = getDaysSince(entry.date);
-        return diff >= 0 && diff < 30 ? sum + entry.rangeKm : sum;
+        return diff >= 0 && diff < 30 ? sum + km : sum;
       }, 0) * 10
     ) / 10;
   const monthSpentRm =
@@ -595,6 +618,22 @@ export default function App() {
     monthMeasuredTotals.rm > 0
       ? ((monthMeasuredTotals.km / monthMeasuredTotals.rm) * 10).toFixed(1)
       : null;
+  const expandedFuelBarTop =
+    carStageBounds.innerHeight > 0
+      ? Math.round(
+          carStageBounds.padTop + carVerticalBounds.topFrac * carStageBounds.innerHeight
+        )
+      : 14;
+  const expandedFuelBarHeight =
+    carStageBounds.innerHeight > 0
+      ? Math.max(
+          100,
+          Math.round(
+            (carVerticalBounds.bottomFrac - carVerticalBounds.topFrac) *
+              carStageBounds.innerHeight
+          )
+        )
+      : 220;
   const isCarFocused = selectedCorner !== null || roofSelected;
 
   const runFirestoreAction = (promise: Promise<void>) => {
@@ -936,9 +975,9 @@ export default function App() {
                 }}
                 initial={false}
                 animate={{
-                  top: fuelViewActive ? carStageBounds.padTop : 2,
+                  top: fuelViewActive ? expandedFuelBarTop : 2,
                   height: fuelViewActive
-                    ? carStageBounds.innerHeight || 240
+                    ? expandedFuelBarHeight
                     : isCarFocused
                       ? 46
                       : 104,
@@ -967,7 +1006,7 @@ export default function App() {
                     className={`w-full rounded-full ${
                       isPetrolLow
                         ? 'bg-gradient-to-t from-[#B45309]/85 via-[#D97706]/80 to-[#F59E0B]/75 shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)]'
-                        : 'bg-gradient-to-t from-[#111315]/82 via-[#23272E]/75 to-[#3D434C]/70 shadow-[inset_0_1px_1px_rgba(255,255,255,0.3)]'
+                        : 'bg-gradient-to-t from-black via-[#08090B] to-[#111315] shadow-[inset_0_1px_1px_rgba(255,255,255,0.22)]'
                     }`}
                   />
                   <AnimatePresence>
@@ -980,12 +1019,18 @@ export default function App() {
                         transition={{ duration: 0.2 }}
                         className="pointer-events-none absolute inset-0 z-10"
                       >
-                        {/* 3/4 mark */}
-                        <span className="absolute inset-x-[2px] bottom-[75%] h-[1px] bg-[#111315]/28 shadow-[0_0.5px_0_rgba(255,255,255,0.55)]" />
-                        {/* 1/2 mark */}
-                        <span className="absolute inset-x-[1px] bottom-[50%] h-[1.5px] bg-[#111315]/38 shadow-[0_0.5px_0_rgba(255,255,255,0.65)]" />
-                        {/* 1/4 mark */}
-                        <span className="absolute inset-x-[2px] bottom-[25%] h-[1px] bg-[#111315]/28 shadow-[0_0.5px_0_rgba(255,255,255,0.55)]" />
+                        {[25, 50, 75].map((pct) => {
+                          const isCoveredByFill = petrolMeterFillPct >= pct;
+                          return (
+                            <span
+                              key={pct}
+                              style={{ bottom: `${pct}%` }}
+                              className={`absolute inset-x-[1.5px] h-[1px] transition-colors duration-200 ${
+                                isCoveredByFill ? 'bg-white/70' : 'bg-[#111315]/40'
+                              }`}
+                            />
+                          );
+                        })}
                       </motion.span>
                     )}
                   </AnimatePresence>
@@ -1021,6 +1066,7 @@ export default function App() {
                   setFuelViewActive(false);
                   setLogSheetMode('pressure');
                 }}
+                onCarVerticalBoundsChange={handleCarVerticalBoundsChange}
                 onOpenLogWash={() => {
                   setLogExpanded(false);
                   setAddPurchaseOpen(false);

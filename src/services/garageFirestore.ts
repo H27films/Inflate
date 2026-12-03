@@ -133,10 +133,21 @@ export async function ensureUserGarageSeeded(uid: string): Promise<void> {
   if (!existingCarsSnap.empty) {
     for (const docSnap of existingCarsSnap.docs) {
       const data = docSnap.data();
+      const docUpdates: Record<string, unknown> = {};
       if (data.carKey === 'slk250' && data.displayTitle === 'Mercedes Benz') {
+        docUpdates.displayTitle = INITIAL_GARAGE.slk250.displayTitle;
+      }
+      if (
+        data.carKey === 'slk250' &&
+        data.odometerKm === undefined &&
+        INITIAL_GARAGE.slk250.odometerKm !== undefined
+      ) {
+        docUpdates.odometerKm = INITIAL_GARAGE.slk250.odometerKm;
+      }
+      if (Object.keys(docUpdates).length > 0) {
         try {
           await updateDoc(docSnap.ref, {
-            displayTitle: INITIAL_GARAGE.slk250.displayTitle,
+            ...docUpdates,
             updatedAt: serverTimestamp(),
           });
         } catch (error) {
@@ -175,6 +186,7 @@ export async function ensureUserGarageSeeded(uid: string): Promise<void> {
       recommendedKpa: { ...template.recommendedKpa },
       defaultSizes: { ...template.defaultSizes },
       renewals,
+      ...(template.odometerKm !== undefined ? { odometerKm: template.odometerKm } : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -868,6 +880,11 @@ export function subscribeToUserGarage(
           recommendedKpa: (d.recommendedKpa as CornerPressures) ?? INITIAL_GARAGE[carKey].recommendedKpa,
           defaultSizes: (d.defaultSizes as { front: string; rear: string }) ?? INITIAL_GARAGE[carKey].defaultSizes,
           renewals,
+          odometerKm:
+            typeof d.odometerKm === 'number' && Number.isFinite(d.odometerKm)
+              ? Number(d.odometerKm)
+              : INITIAL_GARAGE[carKey].odometerKm,
+          tankCapacityLitres: INITIAL_GARAGE[carKey].tankCapacityLitres,
         };
       });
       callbacks.onCars(next);
@@ -1401,7 +1418,8 @@ export async function addFuelLogRecord(
   uid: string,
   carId: CarId,
   entry: Omit<FuelLogEntry, 'id'>,
-  previousEntryRangeUpdate?: { id: string; rangeKm: number }
+  previousEntryRangeUpdate?: { id: string; rangeKm: number },
+  nextOdometerKm?: number
 ): Promise<void> {
   const id = makeDocId(uid, `fuel-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   const path = `fuelLogs/${id}`;
@@ -1436,16 +1454,30 @@ export async function addFuelLogRecord(
     Number.isFinite(previousEntryRangeUpdate.rangeKm) &&
     previousEntryRangeUpdate.rangeKm >= 0;
 
+  const hasNextOdometer =
+    typeof nextOdometerKm === 'number' &&
+    Number.isFinite(nextOdometerKm) &&
+    nextOdometerKm >= 0 &&
+    nextOdometerKm <= 10000000;
+
   try {
-    if (hasPrevRangeUpdate) {
-      const cleanPrevRange =
-        Math.round(Math.min(10000, Math.max(0, previousEntryRangeUpdate.rangeKm)) * 10) / 10;
+    if (hasPrevRangeUpdate || hasNextOdometer) {
       const batch = writeBatch(db);
       batch.set(doc(db, 'fuelLogs', id), payload);
-      batch.update(doc(db, 'fuelLogs', previousEntryRangeUpdate.id), {
-        rangeKm: cleanPrevRange,
-        updatedAt: serverTimestamp(),
-      });
+      if (hasPrevRangeUpdate) {
+        const cleanPrevRange =
+          Math.round(Math.min(10000, Math.max(0, previousEntryRangeUpdate.rangeKm)) * 10) / 10;
+        batch.update(doc(db, 'fuelLogs', previousEntryRangeUpdate.id), {
+          rangeKm: cleanPrevRange,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      if (hasNextOdometer) {
+        batch.update(doc(db, 'cars', makeDocId(uid, carId)), {
+          odometerKm: Math.round(nextOdometerKm * 10) / 10,
+          updatedAt: serverTimestamp(),
+        });
+      }
       await batch.commit();
     } else {
       await setDoc(doc(db, 'fuelLogs', id), payload);
@@ -1573,6 +1605,26 @@ export async function updateCarRenewalsRecord(
   try {
     await updateDoc(doc(db, 'cars', carDocId), {
       renewals: cleanRenewals,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateCarOdometerRecord(
+  uid: string,
+  carId: CarId,
+  odometerKm: number
+): Promise<void> {
+  const carDocId = makeDocId(uid, carId);
+  const path = `cars/${carDocId}`;
+  const cleanOdometer = Math.round(
+    Math.max(0, Math.min(10000000, Number(odometerKm) || 0))
+  );
+  try {
+    await updateDoc(doc(db, 'cars', carDocId), {
+      odometerKm: cleanOdometer,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

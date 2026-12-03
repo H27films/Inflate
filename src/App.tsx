@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowLeftRight, Plus, RotateCw } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { ArrowLeft, ArrowLeftRight, Check, Plus, RotateCw, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { onAuthStateChanged, signInWithPopup, type User } from 'firebase/auth';
 import {
@@ -18,6 +18,7 @@ import {
   TyreCorner,
 } from './types';
 import {
+  formatDisplayDate,
   formatTyreAgeMonths,
   formatWeekdayMonthDay,
   getCornerPurchaseInfo,
@@ -42,6 +43,7 @@ import {
   deleteSavedTyreRecord,
   ensureUserGarageSeeded,
   subscribeToUserGarage,
+  updateCarOdometerRecord,
   updateCarRenewalsRecord,
   updateContactRecord,
   updateFuelLogRecord,
@@ -103,6 +105,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('garage');
   const [selectedCorner, setSelectedCorner] = useState<TyreCorner | null>(null);
   const [roofSelected, setRoofSelected] = useState(false);
+  const [fuelViewActive, setFuelViewActive] = useState(false);
+  const [odometerModalOpen, setOdometerModalOpen] = useState(false);
+  const [draftOdometerKm, setDraftOdometerKm] = useState('');
   const [logExpanded, setLogExpanded] = useState(false);
   const [logSheetMode, setLogSheetMode] = useState<LogSheetMode>('pressure');
   const [purchasesExpanded, setPurchasesExpanded] = useState(false);
@@ -420,6 +425,8 @@ export default function App() {
     setActiveCarId(otherCarId);
     setSelectedCorner(null);
     setRoofSelected(false);
+    setFuelViewActive(false);
+    setOdometerModalOpen(false);
   };
 
   const sortedPressureLogs = [...activeCar.pressureLogs].sort((a, b) =>
@@ -442,12 +449,32 @@ export default function App() {
   const latestPressure = sortedPressureLogs[0] ?? null;
   const daysSinceLastTopUp = latestPressure ? getDaysSince(latestPressure.date) : null;
   const latestFuel = sortedFuelLogs[0] ?? null;
-  const daysSinceLastFuel = latestFuel ? getDaysSince(latestFuel.date) : null;
+  const tankCapacityLitres = activeCar.tankCapacityLitres ?? 52;
+  const latestFuelLitres =
+    latestFuel && latestFuel.pricePerLitre > 0
+      ? latestFuel.cost / latestFuel.pricePerLitre
+      : 0;
   const petrolMeterFillPct =
-    daysSinceLastFuel !== null
-      ? Math.max(18, Math.min(94, Math.round(92 - daysSinceLastFuel * 6.2)))
-      : 22;
-  const isPetrolLow = daysSinceLastFuel !== null ? daysSinceLastFuel >= 9 : false;
+    latestFuel && latestFuelLitres > 0
+      ? Math.max(4, Math.min(100, Math.round((latestFuelLitres / tankCapacityLitres) * 100)))
+      : 0;
+  const isPetrolLow = latestFuel ? petrolMeterFillPct <= 18 : false;
+  const weekRangeKm =
+    Math.round(
+      sortedFuelLogs.reduce((sum, entry) => {
+        if (entry.rangeKm === undefined || entry.rangeKm <= 0) return sum;
+        const diff = getDaysSince(entry.date);
+        return diff >= 0 && diff < 7 ? sum + entry.rangeKm : sum;
+      }, 0) * 10
+    ) / 10;
+  const monthRangeKm =
+    Math.round(
+      sortedFuelLogs.reduce((sum, entry) => {
+        if (entry.rangeKm === undefined || entry.rangeKm <= 0) return sum;
+        const diff = getDaysSince(entry.date);
+        return diff >= 0 && diff < 30 ? sum + entry.rangeKm : sum;
+      }, 0) * 10
+    ) / 10;
   const isCarFocused = selectedCorner !== null || roofSelected;
 
   const runFirestoreAction = (promise: Promise<void>) => {
@@ -538,9 +565,36 @@ export default function App() {
     entry: Omit<FuelLogEntry, 'id'>,
     previousEntryRangeUpdate?: { id: string; rangeKm: number }
   ) => {
+    let nextOdometerKm: number | undefined;
+    if (
+      previousEntryRangeUpdate &&
+      activeCar.odometerKm !== undefined &&
+      previousEntryRangeUpdate.rangeKm > 0
+    ) {
+      const prevEntry = sortedFuelLogs.find((f) => f.id === previousEntryRangeUpdate.id);
+      const prevStoredRange = prevEntry?.rangeKm ?? 0;
+      const delta = previousEntryRangeUpdate.rangeKm - prevStoredRange;
+      if (delta !== 0) {
+        nextOdometerKm = Math.max(0, activeCar.odometerKm + delta);
+      }
+    }
     runFirestoreAction(
-      addFuelLogRecord(user.uid, activeCarId, entry, previousEntryRangeUpdate)
+      addFuelLogRecord(
+        user.uid,
+        activeCarId,
+        entry,
+        previousEntryRangeUpdate,
+        nextOdometerKm
+      )
     );
+  };
+
+  const handleSaveOdometer = (e: FormEvent) => {
+    e.preventDefault();
+    const parsed = Number(draftOdometerKm.replace(/,/g, '').trim());
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10000000) return;
+    runFirestoreAction(updateCarOdometerRecord(user.uid, activeCarId, Math.round(parsed)));
+    setOdometerModalOpen(false);
   };
 
   const handleEditFuelLog = (id: string, entry: Omit<FuelLogEntry, 'id'>) => {
@@ -751,19 +805,31 @@ export default function App() {
               <motion.button
                 type="button"
                 onClick={() => {
-                  setLogSheetMode('fuel');
-                  setLogExpanded(true);
+                  setSelectedCorner(null);
+                  setRoofSelected(false);
+                  setFuelViewActive((prev) => !prev);
                 }}
                 initial={false}
                 animate={{
                   height: isCarFocused ? 46 : 104,
                 }}
                 transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-                aria-label="Open fuel log"
-                title="Fuel Log"
+                aria-pressed={fuelViewActive}
+                aria-label={
+                  fuelViewActive
+                    ? 'Switch back to tyre pressure view'
+                    : `Show fuel summary (${latestFuelLitres.toFixed(1)} of ${tankCapacityLitres} L)`
+                }
+                title={fuelViewActive ? 'Back to Tyre View' : 'Fuel Summary'}
                 className="group absolute top-0.5 -right-2 z-20 px-2 flex items-stretch justify-end cursor-pointer focus:outline-none"
               >
-                <span className="relative w-[11px] h-full rounded-full bg-gradient-to-b from-white/55 via-[#E6E9E5]/45 to-[#D9DDD8]/55 backdrop-blur-xl ring-1 ring-white/85 shadow-[0_6px_18px_rgba(17,19,21,0.08),inset_0_1px_1.5px_rgba(255,255,255,0.92),inset_0_-1px_2px_rgba(17,19,21,0.06)] group-hover:ring-white group-active:scale-[0.95] transition-all overflow-hidden flex flex-col justify-end">
+                <span
+                  className={`relative w-[11px] h-full rounded-full bg-gradient-to-b from-white/55 via-[#E6E9E5]/45 to-[#D9DDD8]/55 backdrop-blur-xl shadow-[0_6px_18px_rgba(17,19,21,0.08),inset_0_1px_1.5px_rgba(255,255,255,0.92),inset_0_-1px_2px_rgba(17,19,21,0.06)] group-active:scale-[0.95] transition-all overflow-hidden flex flex-col justify-end ${
+                    fuelViewActive
+                      ? 'ring-2 ring-[#111315]/45'
+                      : 'ring-1 ring-white/85 group-hover:ring-white'
+                  }`}
+                >
                   <motion.span
                     initial={false}
                     animate={{ height: `${petrolMeterFillPct}%` }}
@@ -784,11 +850,19 @@ export default function App() {
               <CarBirdsEyeView
                 car={carWithSortedLogs}
                 selectedCorner={selectedCorner}
-                onSelectCorner={setSelectedCorner}
+                onSelectCorner={(corner) => {
+                  if (corner !== null) setFuelViewActive(false);
+                  setSelectedCorner(corner);
+                }}
                 onUpdateRenewal={handleUpdateRenewal}
                 onDeleteCarWashLog={handleDeleteCarWashLog}
                 slkRoofDown={slkRoofDown}
-                onRoofSelectedChange={setRoofSelected}
+                onRoofSelectedChange={(sel) => {
+                  if (sel) setFuelViewActive(false);
+                  setRoofSelected(sel);
+                }}
+                fuelViewActive={fuelViewActive}
+                onExitFuelView={() => setFuelViewActive(false)}
                 onOpenLogWash={() => {
                   setLogExpanded(false);
                   setAddPurchaseOpen(false);
@@ -798,88 +872,193 @@ export default function App() {
               />
             </div>
 
-            {/* 4 Corner Boxes: FL, FR, RL, RR showing set kPa, age top-right, and PSI (or prev reading when selected) bottom-right */}
-            <div className="shrink-0 mt-auto md:mt-0 pb-1.5 md:pb-0 grid grid-cols-2 gap-2.5">
-              {TYRE_CORNERS.map((corner) => {
-                const setKpa = activeCar.recommendedKpa[corner];
-                const psiApprox = Math.round(setKpa * 0.145);
-                const purchaseInfo = getCornerPurchaseInfo(activeCar.purchaseLogs, corner);
-                const tyreAge = purchaseInfo ? formatTyreAgeMonths(purchaseInfo.date) : null;
-                const isSelected = selectedCorner === corner;
+            {/* 4 Bottom Boxes: Default FL/FR/RL/RR Tyre Cards OR Fuel Summary Boxes when Petrol Gauge clicked */}
+            {fuelViewActive ? (
+              <div className="shrink-0 mt-auto md:mt-0 pb-1.5 md:pb-0 grid grid-cols-2 gap-2.5">
+                {/* Top-Left: Last Top Up Amount & Date */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLogSheetMode('fuel');
+                    setLogExpanded(true);
+                  }}
+                  className="px-3 py-2.5 rounded-2xl text-left transition-all cursor-pointer bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)] hover:bg-[#DFE2DD]"
+                >
+                  <div className="flex items-center justify-between gap-1 whitespace-nowrap">
+                    <span className="font-mono text-[11px] font-semibold text-[#5E646A] shrink-0">
+                      Last Top Up
+                    </span>
+                    <span className="font-display text-[12px] font-semibold tracking-tight text-[#111315] tabular-nums truncate">
+                      {latestFuel ? formatDisplayDate(latestFuel.date) : '—'}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className="font-display text-xl font-bold tabular-nums leading-none">
+                      {latestFuel
+                        ? `RM${latestFuel.cost.toLocaleString('en-MY', {
+                            minimumFractionDigits: latestFuel.cost % 1 === 0 ? 0 : 2,
+                            maximumFractionDigits: 2,
+                          })}`
+                        : '—'}
+                    </span>
+                    <span className="font-mono text-[10.5px] sm:text-[11px] tracking-tight text-[#5E646A] tabular-nums whitespace-nowrap">
+                      {latestFuel && latestFuelLitres > 0
+                        ? `${latestFuelLitres.toFixed(1)}/${tankCapacityLitres}L`
+                        : `0/${tankCapacityLitres}L`}
+                    </span>
+                  </div>
+                </button>
 
-                let lastPrevKpa: number | null = null;
-                for (const entry of sortedPressureLogs) {
-                  const beforeVal = entry.beforePressures?.[corner];
-                  const lowBeforeVal =
-                    entry.lowTyre?.corner === corner ? entry.lowTyre.beforeKpa : undefined;
-                  const resolved = beforeVal ?? lowBeforeVal;
-                  if (resolved !== undefined) {
-                    lastPrevKpa = resolved;
-                    break;
+                {/* Top-Right: Total KM (Odometer) */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftOdometerKm(
+                      activeCar.odometerKm !== undefined ? String(activeCar.odometerKm) : ''
+                    );
+                    setOdometerModalOpen(true);
+                  }}
+                  className="px-3 py-2.5 rounded-2xl text-left transition-all cursor-pointer bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)] hover:bg-[#DFE2DD]"
+                >
+                  <div className="flex items-center justify-between gap-1 whitespace-nowrap">
+                    <span className="font-mono text-[11px] font-semibold text-[#5E646A] shrink-0">
+                      Total KM
+                    </span>
+                    <span className="font-display text-[12px] font-medium text-[#5E646A] whitespace-nowrap">
+                      Odometer
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-baseline gap-1">
+                    <span className="font-display text-xl font-bold tabular-nums leading-none">
+                      {activeCar.odometerKm !== undefined
+                        ? activeCar.odometerKm.toLocaleString('en-US')
+                        : '—'}
+                    </span>
+                    {activeCar.odometerKm !== undefined && (
+                      <span className="text-[11px] font-mono text-[#5E646A]">km</span>
+                    )}
+                  </div>
+                </button>
+
+                {/* Bottom-Left: Range Driven This Week */}
+                <div className="px-3 py-2.5 rounded-2xl text-left bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)]">
+                  <div className="flex items-center justify-between gap-1 whitespace-nowrap">
+                    <span className="font-mono text-[11px] font-semibold text-[#5E646A] shrink-0">
+                      This Week
+                    </span>
+                    <span className="font-display text-[12px] font-medium text-[#5E646A] tabular-nums whitespace-nowrap">
+                      7 days
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-baseline gap-1">
+                    <span className="font-display text-xl font-bold tabular-nums leading-none">
+                      {weekRangeKm}
+                    </span>
+                    <span className="text-[11px] font-mono text-[#5E646A]">km</span>
+                  </div>
+                </div>
+
+                {/* Bottom-Right: Range Driven This Month */}
+                <div className="px-3 py-2.5 rounded-2xl text-left bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)]">
+                  <div className="flex items-center justify-between gap-1 whitespace-nowrap">
+                    <span className="font-mono text-[11px] font-semibold text-[#5E646A] shrink-0">
+                      This Month
+                    </span>
+                    <span className="font-display text-[12px] font-medium text-[#5E646A] tabular-nums whitespace-nowrap">
+                      30 days
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-baseline gap-1">
+                    <span className="font-display text-xl font-bold tabular-nums leading-none">
+                      {monthRangeKm}
+                    </span>
+                    <span className="text-[11px] font-mono text-[#5E646A]">km</span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="shrink-0 mt-auto md:mt-0 pb-1.5 md:pb-0 grid grid-cols-2 gap-2.5">
+                {TYRE_CORNERS.map((corner) => {
+                  const setKpa = activeCar.recommendedKpa[corner];
+                  const psiApprox = Math.round(setKpa * 0.145);
+                  const purchaseInfo = getCornerPurchaseInfo(activeCar.purchaseLogs, corner);
+                  const tyreAge = purchaseInfo ? formatTyreAgeMonths(purchaseInfo.date) : null;
+                  const isSelected = selectedCorner === corner;
+
+                  let lastPrevKpa: number | null = null;
+                  for (const entry of sortedPressureLogs) {
+                    const beforeVal = entry.beforePressures?.[corner];
+                    const lowBeforeVal =
+                      entry.lowTyre?.corner === corner ? entry.lowTyre.beforeKpa : undefined;
+                    const resolved = beforeVal ?? lowBeforeVal;
+                    if (resolved !== undefined) {
+                      lastPrevKpa = resolved;
+                      break;
+                    }
                   }
-                }
 
-                return (
-                  <button
-                    key={corner}
-                    type="button"
-                    onClick={() => setSelectedCorner(isSelected ? null : corner)}
-                    className={`px-3 py-2.5 rounded-2xl text-left transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#111315] text-white shadow-[0_0_10px_1px_rgba(17,19,21,0.18)]'
-                        : 'bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)] hover:bg-[#DFE2DD]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1 whitespace-nowrap">
-                      <span
-                        className={`font-mono text-xs font-semibold shrink-0 ${
-                          isSelected ? 'text-[#FF5A1F]' : 'text-[#5E646A]'
-                        }`}
-                      >
-                        {corner}
-                      </span>
-                      {tyreAge && (
+                  return (
+                    <button
+                      key={corner}
+                      type="button"
+                      onClick={() => setSelectedCorner(isSelected ? null : corner)}
+                      className={`px-3 py-2.5 rounded-2xl text-left transition-all cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#111315] text-white shadow-[0_0_10px_1px_rgba(17,19,21,0.18)]'
+                          : 'bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)] hover:bg-[#DFE2DD]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 whitespace-nowrap">
                         <span
-                          className={`font-display text-[13px] font-semibold tracking-tight tabular-nums whitespace-nowrap ${
-                            isSelected ? 'text-white/95' : 'text-[#111315]'
+                          className={`font-mono text-xs font-semibold shrink-0 ${
+                            isSelected ? 'text-[#FF5A1F]' : 'text-[#5E646A]'
                           }`}
                         >
-                          {tyreAge}
+                          {corner}
                         </span>
-                      )}
-                    </div>
-                    <div className="mt-0.5 flex items-baseline justify-between gap-2">
-                      <div className="flex items-baseline gap-1">
-                        <span className="font-display text-xl font-bold tabular-nums leading-none">
-                          {setKpa}
-                        </span>
+                        {tyreAge && (
+                          <span
+                            className={`font-display text-[13px] font-semibold tracking-tight tabular-nums whitespace-nowrap ${
+                              isSelected ? 'text-white/95' : 'text-[#111315]'
+                            }`}
+                          >
+                            {tyreAge}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                        <div className="flex items-baseline gap-1">
+                          <span className="font-display text-xl font-bold tabular-nums leading-none">
+                            {setKpa}
+                          </span>
+                          <span
+                            className={`text-[11px] font-mono ${
+                              isSelected ? 'text-white/70' : 'text-[#5E646A]'
+                            }`}
+                          >
+                            kPa
+                          </span>
+                        </div>
                         <span
-                          className={`text-[11px] font-mono ${
-                            isSelected ? 'text-white/70' : 'text-[#5E646A]'
+                          className={`font-mono text-[10.5px] sm:text-[11px] tracking-tight tabular-nums whitespace-nowrap inline-flex items-center gap-1 ${
+                            isSelected ? 'text-white/75' : 'text-[#5E646A]'
                           }`}
                         >
-                          kPa
+                          {isSelected ? (
+                            <>
+                              <ArrowLeft className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" aria-hidden="true" />
+                              <span>{lastPrevKpa !== null ? `${lastPrevKpa} kPa` : '—'}</span>
+                            </>
+                          ) : (
+                            `${psiApprox} PSI`
+                          )}
                         </span>
                       </div>
-                      <span
-                        className={`font-mono text-[10.5px] sm:text-[11px] tracking-tight tabular-nums whitespace-nowrap inline-flex items-center gap-1 ${
-                          isSelected ? 'text-white/75' : 'text-[#5E646A]'
-                        }`}
-                      >
-                        {isSelected ? (
-                          <>
-                            <ArrowLeft className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" aria-hidden="true" />
-                            <span>{lastPrevKpa !== null ? `${lastPrevKpa} kPa` : '—'}</span>
-                          </>
-                        ) : (
-                          `${psiApprox} PSI`
-                        )}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           {/* Floating Rounded Pressure Log Card */}
@@ -920,6 +1099,7 @@ export default function App() {
           setAddRepairOpen(false);
           setPendingContactQuery(null);
           setRoofSelected(false);
+          setFuelViewActive(false);
           setActiveTab(tab);
         }}
         onOpenLog={() => {
@@ -931,15 +1111,81 @@ export default function App() {
         }}
       />
 
-      {/* Quick Log Modal (Air Top-Up or Car Wash) */}
+      {/* Quick Log Modal (Air, Fuel, or Car Wash) */}
       <QuickLogModal
         open={logModalOpen}
         car={carWithSortedLogs}
         initialStep={logModalInitialStep}
         onClose={() => setLogModalOpen(false)}
         onLogCreated={handleAddPressureLog}
+        onFuelLogCreated={handleAddFuelLog}
         onWashLogCreated={handleAddCarWashLog}
       />
+
+      {/* Odometer Edit Modal */}
+      <AnimatePresence>
+        {odometerModalOpen && (
+          <motion.div
+            key="odometer-edit-modal"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => setOdometerModalOpen(false)}
+            className="fixed inset-0 z-50 bg-[#E9EBE7]/45 backdrop-blur-md flex items-center justify-center px-4"
+          >
+            <motion.form
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.18 }}
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={handleSaveOdometer}
+              className="w-full max-w-[320px] rounded-[26px] p-4 bg-gradient-to-b from-white/86 via-[#F2F3F0]/78 to-[#E7E9E6]/74 backdrop-blur-2xl text-[#111315] shadow-[0_20px_50px_rgba(17,19,21,0.16),inset_0_1.5px_1.5px_rgba(255,255,255,0.95)] space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-[15px] font-semibold tracking-tight text-[#111315]">
+                  Total KM
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setOdometerModalOpen(false)}
+                  aria-label="Close odometer editor"
+                  className="w-8 h-8 rounded-full bg-white/75 flex items-center justify-center text-[#5E646A] hover:text-[#111315] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="relative">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  placeholder="220000"
+                  value={draftOdometerKm}
+                  onChange={(e) =>
+                    setDraftOdometerKm(e.target.value.replace(/[^0-9]/g, ''))
+                  }
+                  className="w-full h-11 pl-3 pr-10 rounded-xl bg-gradient-to-b from-[#D4D7D3]/50 via-[#E2E4E1]/48 to-[#F5F6F4]/62 backdrop-blur-md shadow-[inset_0_1.5px_3px_rgba(17,19,21,0.06),inset_0_-1px_1.5px_rgba(255,255,255,0.9)] text-sm font-mono font-semibold tabular-nums text-[#111315] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-[#5E646A]"
+                >
+                  km
+                </span>
+              </div>
+              <button
+                type="submit"
+                className="w-full h-11 rounded-full bg-[#111315] text-white text-[13px] font-semibold flex items-center justify-center gap-2 shadow-[0_8px_22px_rgba(17,19,21,0.18)] hover:bg-black/85 active:scale-[0.99] transition-all cursor-pointer"
+              >
+                <Check className="w-4 h-4" />
+                <span>Save KM</span>
+              </button>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
     );
   };

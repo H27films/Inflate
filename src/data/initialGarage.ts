@@ -44,6 +44,8 @@ export const INITIAL_GARAGE: Record<CarId, CarProfile> = {
     bodyStyle: 'roadster',
     paintHex: '#2C3137',
     accentLabel: 'Obsidian Black',
+    odometerKm: 220000,
+    tankCapacityLitres: 52,
     recommendedKpa: {
       FL: 250,
       FR: 250,
@@ -299,6 +301,7 @@ export const INITIAL_GARAGE: Record<CarId, CarProfile> = {
     bodyStyle: 'suv',
     paintHex: '#465047',
     accentLabel: 'Pearl White',
+    tankCapacityLitres: 80,
     recommendedKpa: {
       FL: 220,
       FR: 220,

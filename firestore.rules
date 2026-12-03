@@ -132,7 +132,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'carKey', 'displayTitle', 'make', 'model', 'trim',
           'year', 'bodyStyle', 'paintHex', 'accentLabel',
-          'recommendedKpa', 'defaultSizes', 'renewals', 'createdAt', 'updatedAt'
+          'recommendedKpa', 'defaultSizes', 'renewals', 'odometerKm', 'createdAt', 'updatedAt'
         ])
         && data.ownerId == request.auth.uid
         && isValidCarKey(data.carKey)
@@ -147,6 +147,7 @@ service cloud.firestore {
         && isValidPressuresMap(data.recommendedKpa)
         && isValidDefaultSizes(data.defaultSizes)
         && isValidRenewals(data.renewals)
+        && (!('odometerKm' in data) || (data.odometerKm is number && data.odometerKm >= 0 && data.odometerKm <= 10000000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -326,7 +327,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'renewals', 'recommendedKpa', 'defaultSizes', 'displayTitle', 'trim', 'updatedAt'
+          'renewals', 'odometerKm', 'recommendedKpa', 'defaultSizes', 'displayTitle', 'trim', 'updatedAt'
         ]);
       allow delete: if isValidId(carDocId) && isOwner(existing().ownerId);
     }

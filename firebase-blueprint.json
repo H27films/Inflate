@@ -78,6 +78,10 @@
           },
           "required": ["insurance", "cartax"]
         },
+        "odometerKm": {
+          "type": "number",
+          "description": "Total odometer reading in kilometres."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

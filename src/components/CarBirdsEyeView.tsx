@@ -24,6 +24,8 @@ interface CarBirdsEyeViewProps {
   onOpenLogWash?: () => void;
   slkRoofDown?: boolean;
   onRoofSelectedChange?: (selected: boolean) => void;
+  fuelViewActive?: boolean;
+  onExitFuelView?: () => void;
 }
 
 type CarVisualKey = CarId | 'slk250-open';
@@ -598,6 +600,8 @@ export function CarBirdsEyeView({
   onOpenLogWash,
   slkRoofDown = false,
   onRoofSelectedChange,
+  fuelViewActive = false,
+  onExitFuelView,
 }: CarBirdsEyeViewProps) {
   const prefersReducedMotion = useReducedMotion();
   const [cutoutUrls, setCutoutUrls] = useState<Partial<Record<CarId, string>>>({});
@@ -964,6 +968,10 @@ export function CarBirdsEyeView({
                   key={spot.corner}
                   type="button"
                   onClick={() => {
+                    if (fuelViewActive) {
+                      onExitFuelView?.();
+                      return;
+                    }
                     if (isZoomed) {
                       setIsZoomedIn(false);
                       return;
@@ -1082,6 +1090,10 @@ export function CarBirdsEyeView({
               <button
                 type="button"
                 onClick={() => {
+                  if (fuelViewActive) {
+                    onExitFuelView?.();
+                    return;
+                  }
                   if (selectedCorner) {
                     onSelectCorner(null);
                     setRoofSelected(true);
@@ -1106,6 +1118,15 @@ export function CarBirdsEyeView({
                   }`}
                 />
               </button>
+            )}
+
+            {fuelViewActive && onExitFuelView && (
+              <button
+                type="button"
+                onClick={onExitFuelView}
+                aria-label="Switch back to tyre pressure view"
+                className="absolute inset-0 z-30 cursor-pointer focus:outline-none"
+              />
             )}
           </motion.div>
 

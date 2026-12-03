@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   Check,
+  Fuel,
   Loader2,
   LocateFixed,
   X,
@@ -12,14 +13,19 @@ import {
   CarWashLogEntry,
   CORNER_LABELS,
   CornerPressures,
+  FuelLogEntry,
   PressureLogEntry,
   TYRE_CORNERS,
   TyreCorner,
 } from '../types';
-import { detectCurrentLocationName, getTodayIso } from '../data/initialGarage';
+import {
+  detectCurrentLocationName,
+  formatDisplayDate,
+  getTodayIso,
+} from '../data/initialGarage';
 import { ArcDatePicker } from './ArcDatePicker';
 
-export type LogModalStep = 'choose' | 'air' | 'wash';
+export type LogModalStep = 'choose' | 'air' | 'fuel' | 'wash';
 
 interface QuickLogModalProps {
   open: boolean;
@@ -28,6 +34,10 @@ interface QuickLogModalProps {
   onClose: () => void;
   onLogCreated: (entry: Omit<PressureLogEntry, 'id'>) => void;
   onWashLogCreated: (entry: Omit<CarWashLogEntry, 'id'>) => void;
+  onFuelLogCreated?: (
+    entry: Omit<FuelLogEntry, 'id'>,
+    previousEntryRangeUpdate?: { id: string; rangeKm: number }
+  ) => void;
 }
 
 export function WheelTyreIcon({ className = 'w-[22px] h-[22px]' }: { className?: string }) {
@@ -120,9 +130,12 @@ export function QuickLogModal({
   onClose,
   onLogCreated,
   onWashLogCreated,
+  onFuelLogCreated,
 }: QuickLogModalProps) {
   const latestPressure = car.pressureLogs[0];
   const latestWash = car.carWashLogs?.[0];
+  const fuelLogs = car.fuelLogs ?? [];
+  const latestFuel = fuelLogs[0] ?? null;
 
   const [step, setStep] = useState<LogModalStep>(initialStep);
   const [date, setDate] = useState(getTodayIso());
@@ -139,6 +152,12 @@ export function QuickLogModal({
   const [lowCorner, setLowCorner] = useState<TyreCorner | null>(null);
   const [note, setNote] = useState('');
 
+  const [fuelDate, setFuelDate] = useState(getTodayIso());
+  const [fuelCostInput, setFuelCostInput] = useState('');
+  const [fuelPricePerLitreInput, setFuelPricePerLitreInput] = useState('');
+  const [fuelRangeInput, setFuelRangeInput] = useState('');
+  const [fuelLocation, setFuelLocation] = useState('');
+
   const [washDate, setWashDate] = useState(getTodayIso());
   const [washPrice, setWashPrice] = useState('');
   const [washLocation, setWashLocation] = useState('');
@@ -153,15 +172,32 @@ export function QuickLogModal({
     setLowCorner(null);
     setNote('');
 
+    setFuelDate(getTodayIso());
+    setFuelCostInput('');
+    setFuelPricePerLitreInput(
+      latestFuel && latestFuel.pricePerLitre > 0
+        ? latestFuel.pricePerLitre.toFixed(2)
+        : ''
+    );
+    setFuelRangeInput('');
+    setFuelLocation('');
+
     setWashDate(getTodayIso());
     setWashPrice('');
     setWashLocation(latestWash?.location ?? '');
 
     setLocError(null);
     setDetectingLoc(false);
-  }, [open, car.id, initialStep, latestPressure?.station, latestWash?.location]);
+  }, [
+    open,
+    car.id,
+    initialStep,
+    latestPressure?.station,
+    latestWash?.location,
+    latestFuel?.pricePerLitre,
+  ]);
 
-  const handleRequestLocation = async (target: 'air' | 'wash') => {
+  const handleRequestLocation = async (target: 'air' | 'fuel' | 'wash') => {
     if (detectingLoc) return;
     setLocError(null);
     setDetectingLoc(true);
@@ -169,6 +205,8 @@ export function QuickLogModal({
       const place = await detectCurrentLocationName();
       if (target === 'wash') {
         setWashLocation(place);
+      } else if (target === 'fuel') {
+        setFuelLocation(place);
       } else {
         setLocationText(place);
       }
@@ -209,6 +247,59 @@ export function QuickLogModal({
     onClose();
   };
 
+  const targetPreviousFuel =
+    fuelLogs.find((entry) => entry.date <= fuelDate) ?? null;
+
+  const previewFuelCost = Number(fuelCostInput);
+  const previewFuelPpl = Number(fuelPricePerLitreInput);
+  const previewFuelLitres =
+    Number.isFinite(previewFuelCost) &&
+    previewFuelCost > 0 &&
+    Number.isFinite(previewFuelPpl) &&
+    previewFuelPpl > 0
+      ? (previewFuelCost / previewFuelPpl).toFixed(2)
+      : null;
+
+  const handleSubmitFuel = (e: FormEvent) => {
+    e.preventDefault();
+    const parsedCost = Number(fuelCostInput);
+    const parsedPricePerLitre = Number(fuelPricePerLitreInput);
+    if (!Number.isFinite(parsedCost) || parsedCost <= 0 || parsedCost > 100000) return;
+    if (
+      !Number.isFinite(parsedPricePerLitre) ||
+      parsedPricePerLitre < 0.01 ||
+      parsedPricePerLitre > 100
+    ) {
+      return;
+    }
+
+    const trimmedRange = fuelRangeInput.trim();
+    const parsedRange = trimmedRange ? Number(trimmedRange) : undefined;
+    const validRange =
+      parsedRange !== undefined &&
+      Number.isFinite(parsedRange) &&
+      parsedRange >= 0 &&
+      parsedRange <= 10000
+        ? Math.round(parsedRange * 10) / 10
+        : undefined;
+
+    const previousRangeUpdate =
+      targetPreviousFuel && validRange !== undefined
+        ? { id: targetPreviousFuel.id, rangeKm: validRange }
+        : undefined;
+
+    onFuelLogCreated?.(
+      {
+        date: fuelDate,
+        cost: Math.round(parsedCost * 100) / 100,
+        pricePerLitre: Math.round(parsedPricePerLitre * 100) / 100,
+        station: fuelLocation.trim().slice(0, 160) || undefined,
+      },
+      previousRangeUpdate
+    );
+    onClose();
+  };
+
   const handleSubmitWash = (e: FormEvent) => {
     e.preventDefault();
     const parsedPrice = Number(washPrice);
@@ -223,6 +314,8 @@ export function QuickLogModal({
     });
     onClose();
   };
+
+  const isFuelStep = step === 'fuel';
 
   return (
     <AnimatePresence>
@@ -257,9 +350,9 @@ export function QuickLogModal({
                   setLocError(null);
                   setStep('air');
                 }}
-                className="h-11 px-5 rounded-full inline-flex items-center justify-center gap-2.5 text-[#111315] hover:bg-white/75 active:scale-[0.97] hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),0_2px_8px_rgba(17,19,21,0.08)] transition-all cursor-pointer"
+                className="h-11 px-4 rounded-full inline-flex items-center justify-center gap-2 text-[#111315] hover:bg-white/75 active:scale-[0.97] hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),0_2px_8px_rgba(17,19,21,0.08)] transition-all cursor-pointer"
               >
-                <WheelTyreIcon className="w-[21px] h-[21px] text-[#111315] shrink-0" />
+                <WheelTyreIcon className="w-[20px] h-[20px] text-[#111315] shrink-0" />
                 <span className="font-display text-[14px] font-medium tracking-tight text-[#111315]">
                   Air
                 </span>
@@ -274,11 +367,30 @@ export function QuickLogModal({
                 type="button"
                 onClick={() => {
                   setLocError(null);
+                  setStep('fuel');
+                }}
+                className="h-11 px-4 rounded-full inline-flex items-center justify-center gap-2 text-[#111315] hover:bg-white/75 active:scale-[0.97] hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),0_2px_8px_rgba(17,19,21,0.08)] transition-all cursor-pointer"
+              >
+                <Fuel className="w-[18px] h-[18px] text-[#111315] shrink-0" />
+                <span className="font-display text-[14px] font-medium tracking-tight text-[#111315]">
+                  Fuel
+                </span>
+              </button>
+
+              <span
+                aria-hidden="true"
+                className="w-px h-5 bg-black/10 mx-0.5 shrink-0"
+              />
+
+              <button
+                type="button"
+                onClick={() => {
+                  setLocError(null);
                   setStep('wash');
                 }}
-                className="h-11 px-5 rounded-full inline-flex items-center justify-center gap-2.5 text-[#111315] hover:bg-white/75 active:scale-[0.97] hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),0_2px_8px_rgba(17,19,21,0.08)] transition-all cursor-pointer"
+                className="h-11 px-4 rounded-full inline-flex items-center justify-center gap-2 text-[#111315] hover:bg-white/75 active:scale-[0.97] hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),0_2px_8px_rgba(17,19,21,0.08)] transition-all cursor-pointer"
               >
-                <CarWashIcon className="w-[22px] h-[22px] text-[#111315] shrink-0" />
+                <CarWashIcon className="w-[21px] h-[21px] text-[#111315] shrink-0" />
                 <span className="font-display text-[14px] font-medium tracking-tight text-[#111315]">
                   Wash
                 </span>
@@ -295,7 +407,9 @@ export function QuickLogModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
-          className="fixed inset-0 z-50 bg-[#E9EBE7]/45 backdrop-blur-md flex items-end sm:items-center justify-center px-3.5 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-4"
+          className={`fixed inset-0 z-50 backdrop-blur-md flex items-end sm:items-center justify-center px-3.5 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-4 transition-colors duration-200 ${
+            isFuelStep ? 'bg-[#0B0C0F]/55' : 'bg-[#E9EBE7]/45'
+          }`}
           onClick={onClose}
         >
           <motion.div
@@ -304,7 +418,11 @@ export function QuickLogModal({
             exit={{ y: 16, opacity: 0, scale: 0.97 }}
             transition={{ type: 'spring', stiffness: 400, damping: 32 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[372px] rounded-[28px] p-4 bg-gradient-to-b from-white/80 via-[#F2F3F0]/72 to-[#E7E9E6]/68 backdrop-blur-2xl shadow-[0_20px_50px_rgba(17,19,21,0.16),inset_0_1.5px_1.5px_rgba(255,255,255,0.95),inset_0_-1px_2px_rgba(17,19,21,0.05)] max-h-[86dvh] overflow-y-auto no-scrollbar"
+            className={`w-full max-w-[372px] rounded-[28px] p-4 backdrop-blur-2xl max-h-[86dvh] overflow-y-auto no-scrollbar transition-colors duration-200 ${
+              isFuelStep
+                ? 'bg-gradient-to-b from-[#1E2127]/92 via-[#14161B]/90 to-[#0B0C0F]/92 text-white ring-1 ring-white/15 shadow-[0_24px_56px_rgba(0,0,0,0.5),inset_0_1.5px_1.5px_rgba(255,255,255,0.2),inset_0_-1px_2px_rgba(0,0,0,0.45)]'
+                : 'bg-gradient-to-b from-white/80 via-[#F2F3F0]/72 to-[#E7E9E6]/68 text-[#111315] shadow-[0_20px_50px_rgba(17,19,21,0.16),inset_0_1.5px_1.5px_rgba(255,255,255,0.95),inset_0_-1px_2px_rgba(17,19,21,0.05)]'
+            }`}
           >
             {step === 'air' && (
               <form onSubmit={handleSubmitAir} className="space-y-3">
@@ -477,6 +595,213 @@ export function QuickLogModal({
                 >
                   <Check className="w-4 h-4" />
                   <span>Log Air</span>
+                </button>
+              </form>
+            )}
+
+            {step === 'fuel' && (
+              <form onSubmit={handleSubmitFuel} className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocError(null);
+                      setStep('choose');
+                    }}
+                    aria-label="Back to log options"
+                    className="w-9 h-9 rounded-full bg-gradient-to-b from-white/[0.14] to-white/[0.06] backdrop-blur-md border border-white/[0.14] shadow-[inset_0_1px_1px_rgba(255,255,255,0.18),0_2px_8px_rgba(0,0,0,0.28)] flex items-center justify-center text-white/90 hover:from-white/[0.22] hover:to-white/[0.12] transition-all shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <Fuel className="w-[18px] h-[18px] text-white" />
+                    <h2 className="font-display text-[16px] font-semibold tracking-tight text-white">
+                      Log Fuel
+                    </h2>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close log dialog"
+                    className="w-9 h-9 rounded-full bg-gradient-to-b from-white/[0.14] to-white/[0.06] backdrop-blur-md border border-white/[0.14] shadow-[inset_0_1px_1px_rgba(255,255,255,0.18),0_2px_8px_rgba(0,0,0,0.28)] flex items-center justify-center text-white/90 hover:from-white/[0.22] hover:to-white/[0.12] transition-all shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="rounded-2xl p-3 bg-white/[0.05] border border-white/[0.10] space-y-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <label
+                      htmlFor="quick-fuel-range-km"
+                      className="text-[11px] font-semibold text-white/90 shrink-0"
+                    >
+                      Previous range
+                    </label>
+                    <span className="text-[11px] text-white/60 tabular-nums truncate text-right">
+                      {targetPreviousFuel
+                        ? `Adds to ${formatDisplayDate(targetPreviousFuel.date)} · RM${targetPreviousFuel.cost.toLocaleString('en-MY', {
+                            minimumFractionDigits: targetPreviousFuel.cost % 1 === 0 ? 0 : 2,
+                            maximumFractionDigits: 2,
+                          })}`
+                        : 'No earlier fill-up yet'}
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="quick-fuel-range-km"
+                      type="text"
+                      inputMode="decimal"
+                      disabled={!targetPreviousFuel}
+                      placeholder={
+                        targetPreviousFuel
+                          ? targetPreviousFuel.rangeKm !== undefined
+                            ? `Saved: ${targetPreviousFuel.rangeKm} km`
+                            : 'e.g. 58'
+                          : 'Available on next fill-up'
+                      }
+                      value={fuelRangeInput}
+                      onChange={(e) =>
+                        setFuelRangeInput(e.target.value.replace(/[^0-9.]/g, ''))
+                      }
+                      className="w-full h-10 pl-3 pr-10 rounded-xl bg-gradient-to-b from-white/[0.10] via-white/[0.06] to-white/[0.04] backdrop-blur-md border border-white/[0.11] shadow-[inset_0_1.5px_3px_rgba(0,0,0,0.42),inset_0_-1px_1px_rgba(255,255,255,0.08)] text-xs font-mono font-semibold tabular-nums text-white placeholder:text-white/35 focus:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 disabled:opacity-45 disabled:cursor-not-allowed transition-all"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-white/45"
+                    >
+                      km
+                    </span>
+                  </div>
+                  <p className="text-[10.5px] text-white/50 leading-snug">
+                    {targetPreviousFuel
+                      ? `Distance your RM${targetPreviousFuel.cost.toLocaleString('en-MY', {
+                          minimumFractionDigits: targetPreviousFuel.cost % 1 === 0 ? 0 : 2,
+                          maximumFractionDigits: 2,
+                        })} fill-up lasted before this one.`
+                      : 'Your next entry will record how far this fill-up lasted.'}
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  <span className="text-[11px] font-medium text-white/55 px-0.5 block">
+                    New fill-up
+                  </span>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label
+                        htmlFor="quick-fuel-cost-rm"
+                        className="text-[11px] font-medium text-white/65 px-0.5 block"
+                      >
+                        Amount (RM)
+                      </label>
+                      <input
+                        id="quick-fuel-cost-rm"
+                        type="text"
+                        inputMode="decimal"
+                        required
+                        placeholder="40.00"
+                        value={fuelCostInput}
+                        onChange={(e) =>
+                          setFuelCostInput(e.target.value.replace(/[^0-9.]/g, ''))
+                        }
+                        className="mt-1 w-full h-10 px-3 rounded-xl bg-gradient-to-b from-white/[0.10] via-white/[0.06] to-white/[0.04] backdrop-blur-md border border-white/[0.11] shadow-[inset_0_1.5px_3px_rgba(0,0,0,0.42),inset_0_-1px_1px_rgba(255,255,255,0.08)] text-xs font-mono font-semibold tabular-nums text-white placeholder:text-white/35 focus:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-all"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-1 px-0.5">
+                        <label
+                          htmlFor="quick-fuel-ppl"
+                          className="text-[11px] font-medium text-white/65 block"
+                        >
+                          RM / Litre
+                        </label>
+                        {previewFuelLitres && (
+                          <span className="text-[10.5px] font-mono text-white/75 tabular-nums">
+                            {previewFuelLitres} L
+                          </span>
+                        )}
+                      </div>
+                      <input
+                        id="quick-fuel-ppl"
+                        type="text"
+                        inputMode="decimal"
+                        required
+                        placeholder="3.46"
+                        value={fuelPricePerLitreInput}
+                        onChange={(e) =>
+                          setFuelPricePerLitreInput(e.target.value.replace(/[^0-9.]/g, ''))
+                        }
+                        className="mt-1 w-full h-10 px-3 rounded-xl bg-gradient-to-b from-white/[0.10] via-white/[0.06] to-white/[0.04] backdrop-blur-md border border-white/[0.11] shadow-[inset_0_1.5px_3px_rgba(0,0,0,0.42),inset_0_-1px_1px_rgba(255,255,255,0.08)] text-xs font-mono font-semibold tabular-nums text-white placeholder:text-white/35 focus:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-all"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <span className="text-[11px] font-medium text-white/65 px-0.5 block">
+                        Date
+                      </span>
+                      <ArcDatePicker
+                        label="Fuel date"
+                        value={fuelDate}
+                        onChange={setFuelDate}
+                        iconClassName="w-3.5 h-3.5 text-white/60 shrink-0"
+                        buttonClassName="mt-1 w-full h-10 px-3 rounded-xl bg-gradient-to-b from-white/[0.10] via-white/[0.06] to-white/[0.04] backdrop-blur-md border border-white/[0.11] shadow-[inset_0_1.5px_3px_rgba(0,0,0,0.42),inset_0_-1px_1px_rgba(255,255,255,0.08)] text-xs font-mono text-white flex items-center justify-between gap-1.5 hover:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-all cursor-pointer"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="quick-fuel-location"
+                        className="text-[11px] font-medium text-white/65 px-0.5 block"
+                      >
+                        Location
+                      </label>
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <input
+                          id="quick-fuel-location"
+                          type="text"
+                          maxLength={160}
+                          placeholder="e.g. Shell"
+                          value={fuelLocation}
+                          onChange={(e) => setFuelLocation(e.target.value)}
+                          className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-gradient-to-b from-white/[0.10] via-white/[0.06] to-white/[0.04] backdrop-blur-md border border-white/[0.11] shadow-[inset_0_1.5px_3px_rgba(0,0,0,0.42),inset_0_-1px_1px_rgba(255,255,255,0.08)] text-xs text-white placeholder:text-white/35 focus:bg-white/[0.12] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-all"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRequestLocation('fuel')}
+                          disabled={detectingLoc}
+                          aria-label="Use current location"
+                          title="Use current location"
+                          className="w-10 h-10 rounded-xl bg-white text-[#111315] hover:bg-white/90 disabled:opacity-60 transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          {detectingLoc ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <LocateFixed className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {locError && (
+                  <p className="text-[11px] text-[#FF8A65] leading-snug px-0.5">
+                    {locError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  className="w-full h-11 rounded-full bg-white text-[#111315] text-[13px] font-semibold flex items-center justify-center gap-2 shadow-[0_8px_22px_rgba(0,0,0,0.35)] hover:bg-white/90 active:scale-[0.99] transition-all cursor-pointer"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>Log Fuel</span>
                 </button>
               </form>
             )}

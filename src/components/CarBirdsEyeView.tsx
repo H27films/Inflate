@@ -27,6 +27,7 @@ interface CarBirdsEyeViewProps {
   fuelViewActive?: boolean;
   onExitFuelView?: () => void;
   onCarVerticalBoundsChange?: (bounds: { topFrac: number; bottomFrac: number }) => void;
+  onEditOdometer?: () => void;
 }
 
 type CarVisualKey = CarId | 'slk250-open';
@@ -69,6 +70,70 @@ const PLATE_NUMBERS: Record<CarId, string> = {
   slk250: 'WCD 428D',
   fortuner: 'WSE 4751',
 };
+
+const DIGIT_WHEEL = [
+  '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+  '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+];
+
+function RollingOdometerDigits({
+  valueKm,
+  reducedMotion,
+}: {
+  valueKm?: number;
+  reducedMotion: boolean;
+}) {
+  if (valueKm === undefined) {
+    return (
+      <span className="inline-flex items-center font-mono tabular-nums normal-case">
+        <span>—</span>
+        <span className="ml-1 text-[10px] font-medium text-[#5E646A]">km</span>
+      </span>
+    );
+  }
+  const chars = valueKm.toLocaleString('en-US').split('');
+  return (
+    <span className="inline-flex items-center font-mono tabular-nums normal-case">
+      {chars.map((char, idx) => {
+        const digit = Number(char);
+        if (!Number.isInteger(digit) || char === ',') {
+          return (
+            <span key={`sep-${idx}`} className="inline-block">
+              {char}
+            </span>
+          );
+        }
+        const targetIdx = 10 + digit;
+        return (
+          <span
+            key={`col-${idx}`}
+            className="relative inline-block h-[1.2em] w-[0.62em] overflow-hidden align-middle"
+          >
+            <motion.span
+              initial={reducedMotion ? false : { y: `${-((digit + 4) % 10) * 1.2}em` }}
+              animate={{ y: `${-targetIdx * 1.2}em` }}
+              transition={{
+                duration: reducedMotion ? 0 : 0.72 + idx * 0.055,
+                ease: [0.16, 1, 0.3, 1],
+              }}
+              className="flex flex-col items-center leading-[1.2em]"
+            >
+              {DIGIT_WHEEL.map((d, dIdx) => (
+                <span
+                  key={dIdx}
+                  className="h-[1.2em] leading-[1.2em] flex items-center justify-center"
+                >
+                  {d}
+                </span>
+              ))}
+            </motion.span>
+          </span>
+        );
+      })}
+      <span className="ml-1 text-[10px] font-medium text-[#5E646A]">km</span>
+    </span>
+  );
+}
 
 function formatPrice(amount: number): string {
   return `RM${amount.toLocaleString('en-MY', {
@@ -273,9 +338,11 @@ function processCarAsset(carId: CarId): Promise<string> {
 const verticalBoundsCache = new Map<string, { topFrac: number; bottomFrac: number }>();
 
 function measureImageVerticalBounds(
-  src: string
+  src: string,
+  isDarkCar: boolean
 ): Promise<{ topFrac: number; bottomFrac: number }> {
-  const cached = verticalBoundsCache.get(src);
+  const cacheKey = `${src}::${isDarkCar ? 'dark' : 'light'}`;
+  const cached = verticalBoundsCache.get(cacheKey);
   if (cached) return Promise.resolve(cached);
 
   return new Promise((resolve) => {
@@ -301,22 +368,48 @@ function measureImageVerticalBounds(
       }
       ctx.drawImage(img, 0, 0, w, h);
       const { data } = ctx.getImageData(0, 0, w, h);
+
       let minY = h;
-      let maxY = -1;
       for (let y = 0; y < h; y++) {
         const rowOffset = y * w * 4;
+        let found = false;
         for (let x = 0; x < w; x++) {
           const i = rowOffset + x * 4;
           const a = data[i + 3];
           if (a < 130) continue;
           const lum = (data[i] + data[i + 1] + data[i + 2]) / 3;
-          // Skip solid white un-cutout margins while keeping pearl-white car body pixels inside outline
           if (a === 255 && lum > 246) continue;
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
+          minY = y;
+          found = true;
           break;
         }
+        if (found) break;
       }
+
+      let maxY = -1;
+      for (let y = h - 1; y >= 0; y--) {
+        const rowOffset = y * w * 4;
+        let found = false;
+        for (let x = 0; x < w; x++) {
+          const i = rowOffset + x * 4;
+          const a = data[i + 3];
+          if (a < 150) continue;
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const maxC = Math.max(r, g, b);
+          const minC = Math.min(r, g, b);
+          const lum = (r + g + b) / 3;
+          if (a === 255 && lum > 246) continue;
+          // Exclude baked-in pale/medium grey rear floor shadow behind dark car bumper
+          if (isDarkCar && maxC - minC < 18 && lum > 118) continue;
+          maxY = y;
+          found = true;
+          break;
+        }
+        if (found) break;
+      }
+
       if (maxY < minY) {
         resolve({ topFrac: 0.04, bottomFrac: 0.96 });
         return;
@@ -325,7 +418,7 @@ function measureImageVerticalBounds(
         topFrac: Math.max(0, minY / h),
         bottomFrac: Math.min(1, (maxY + 1) / h),
       };
-      verticalBoundsCache.set(src, bounds);
+      verticalBoundsCache.set(cacheKey, bounds);
       resolve(bounds);
     };
     img.onerror = () => resolve({ topFrac: 0.04, bottomFrac: 0.96 });
@@ -667,11 +760,13 @@ export function CarBirdsEyeView({
   fuelViewActive = false,
   onExitFuelView,
   onCarVerticalBoundsChange,
+  onEditOdometer,
 }: CarBirdsEyeViewProps) {
   const prefersReducedMotion = useReducedMotion();
   const [cutoutUrls, setCutoutUrls] = useState<Partial<Record<CarId, string>>>({});
   const [dirtyCutoutUrls, setDirtyCutoutUrls] = useState<Partial<Record<CarVisualKey, string>>>({});
   const [roofSelected, setRoofSelected] = useState(false);
+  const [showOdometerOnPlate, setShowOdometerOnPlate] = useState(false);
   const [isZoomedIn, setIsZoomedIn] = useState(false);
   const [keepClipped, setKeepClipped] = useState(false);
   const [editingField, setEditingField] = useState<keyof CarRenewals | null>(null);
@@ -684,12 +779,19 @@ export function CarBirdsEyeView({
 
   useEffect(() => {
     setRoofSelected(false);
+    setShowOdometerOnPlate(false);
     setIsZoomedIn(false);
     setKeepClipped(false);
     setEditingField(null);
     setWashHistoryOpen(false);
     setShowAllWashes(false);
   }, [car.id]);
+
+  useEffect(() => {
+    if (!roofSelected) {
+      setShowOdometerOnPlate(false);
+    }
+  }, [roofSelected]);
 
   useEffect(() => {
     if (!washHistoryOpen) {
@@ -714,6 +816,16 @@ export function CarBirdsEyeView({
       setRoofSelected(false);
     }
   }, [selectedCorner]);
+
+  useEffect(() => {
+    if (fuelViewActive) {
+      setRoofSelected(false);
+      setShowOdometerOnPlate(false);
+      setIsZoomedIn(false);
+      setEditingField(null);
+      setWashHistoryOpen(false);
+    }
+  }, [fuelViewActive]);
 
   useEffect(() => {
     onRoofSelectedChange?.(roofSelected);
@@ -874,10 +986,11 @@ export function CarBirdsEyeView({
   const widthFactor = car.id === 'fortuner' ? 1.07 : isSlkOpen ? 1.14 : 1;
   const baseCarScaleX = baseCarScale * widthFactor;
 
+  const isDarkCarBody = car.id === 'slk250';
   useEffect(() => {
     if (!onCarVerticalBoundsChange) return;
     let active = true;
-    measureImageVerticalBounds(activeSrc).then(({ topFrac, bottomFrac }) => {
+    measureImageVerticalBounds(activeSrc, isDarkCarBody).then(({ topFrac, bottomFrac }) => {
       if (!active) return;
       onCarVerticalBoundsChange({
         topFrac: 0.5 + (topFrac - 0.5) * baseCarScale,
@@ -887,7 +1000,7 @@ export function CarBirdsEyeView({
     return () => {
       active = false;
     };
-  }, [activeSrc, baseCarScale, onCarVerticalBoundsChange]);
+  }, [activeSrc, baseCarScale, isDarkCarBody, onCarVerticalBoundsChange]);
 
   const recentReadings = zoomedCorner
     ? car.pressureLogs.slice(0, 3).map((entry) => {
@@ -1224,11 +1337,70 @@ export function CarBirdsEyeView({
                     top: car.id === 'slk250' ? '1.5%' : '7.5%',
                     left: '50%',
                   }}
-                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-10 text-center w-max"
+                  className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 z-20 text-center w-max flex items-center gap-1.5"
                 >
-                  <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/75 backdrop-blur-md border border-white/90 ring-1 ring-black/[0.06] shadow-[0_2px_10px_rgba(17,19,21,0.06)] font-sans text-[11px] font-medium tracking-wide uppercase text-[#111315] whitespace-nowrap leading-none">
-                    {PLATE_NUMBERS[car.id]}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowOdometerOnPlate((prev) => !prev)}
+                    aria-pressed={showOdometerOnPlate}
+                    aria-label={
+                      showOdometerOnPlate
+                        ? 'Show number plate'
+                        : 'Show odometer reading'
+                    }
+                    title={showOdometerOnPlate ? 'Show plate' : 'Show odometer'}
+                    className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/75 backdrop-blur-md border border-white/90 ring-1 ring-black/[0.06] shadow-[0_2px_10px_rgba(17,19,21,0.06)] hover:bg-white/90 active:scale-[0.97] transition-all font-sans text-[11px] font-medium tracking-wide uppercase text-[#111315] whitespace-nowrap leading-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25"
+                  >
+                    <AnimatePresence mode="wait" initial={false}>
+                      {showOdometerOnPlate ? (
+                        <motion.span
+                          key="odometer-readout"
+                          initial={{ opacity: 0, y: 3 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -3 }}
+                          transition={{ duration: 0.16 }}
+                          className="inline-flex items-center leading-none"
+                        >
+                          <RollingOdometerDigits
+                            valueKm={car.odometerKm}
+                            reducedMotion={Boolean(prefersReducedMotion)}
+                          />
+                        </motion.span>
+                      ) : (
+                        <motion.span
+                          key="plate-readout"
+                          initial={{ opacity: 0, y: 3 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -3 }}
+                          transition={{ duration: 0.16 }}
+                        >
+                          {PLATE_NUMBERS[car.id]}
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                  </button>
+
+                  <AnimatePresence>
+                    {showOdometerOnPlate && onEditOdometer && (
+                      <motion.button
+                        key="odometer-edit-dot"
+                        type="button"
+                        initial={{ opacity: 0, scale: 0.6 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.6 }}
+                        transition={{ duration: 0.16 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onEditOdometer();
+                        }}
+                        aria-label="Edit odometer"
+                        title="Edit odometer"
+                        className="w-5 h-5 rounded-full bg-white/80 backdrop-blur-md border border-white/95 ring-1 ring-black/[0.08] shadow-[0_2px_8px_rgba(17,19,21,0.08)] flex items-center justify-center hover:bg-white active:scale-90 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111315]/25"
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#111315]" />
+                      </motion.button>
+                    )}
+                  </AnimatePresence>
                 </motion.div>
 
                 <motion.div

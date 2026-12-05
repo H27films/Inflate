@@ -18,13 +18,13 @@ import {
   TyreCorner,
 } from './types';
 import {
-  formatTyreAge,
   formatTyreAgeMonths,
   formatWeekdayMonthDay,
   getCornerPurchaseInfo,
   getDaysSince,
   getFuelEstimatedRangeMap,
   INITIAL_GARAGE,
+  parseLocalDate,
 } from './data/initialGarage';
 import { auth, googleProvider } from './firebase';
 import {
@@ -62,6 +62,24 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SplashScreen } from './components/SplashScreen';
 import { SignInScreen } from './components/SignInScreen';
+
+const FUEL_CARD_SWAP_VARIANTS = {
+  enter: (goingForward: boolean) => ({
+    opacity: 0,
+    y: goingForward ? 12 : -12,
+    scale: 0.98,
+  }),
+  center: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
+  },
+  exit: (goingForward: boolean) => ({
+    opacity: 0,
+    y: goingForward ? -12 : 12,
+    scale: 0.98,
+  }),
+};
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -107,6 +125,8 @@ export default function App() {
   const [selectedCorner, setSelectedCorner] = useState<TyreCorner | null>(null);
   const [roofSelected, setRoofSelected] = useState(false);
   const [fuelViewActive, setFuelViewActive] = useState(false);
+  const [showRecentTopUpBox, setShowRecentTopUpBox] = useState(false);
+  const [showAllFuelBox, setShowAllFuelBox] = useState(false);
   const carStageRef = useRef<HTMLDivElement | null>(null);
   const [carStageBounds, setCarStageBounds] = useState<{
     padTop: number;
@@ -474,6 +494,8 @@ export default function App() {
     setSelectedCorner(null);
     setRoofSelected(false);
     setFuelViewActive(false);
+    setShowRecentTopUpBox(false);
+    setShowAllFuelBox(false);
     setLogSheetMode('pressure');
     setOdometerModalOpen(false);
   };
@@ -516,15 +538,22 @@ export default function App() {
       minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
       maximumFractionDigits: 2,
     })}`;
-  const carAgeLabel = formatTyreAge(
-    activeCar.acquiredDate ?? `${activeCar.year}-01-01`
-  );
   const estimatedFuelRanges = getFuelEstimatedRangeMap(sortedFuelLogs);
   const getEffectiveRangeKm = (entry: FuelLogEntry): number | null => {
     if (entry.rangeKm !== undefined && entry.rangeKm > 0) return entry.rangeKm;
     const est = estimatedFuelRanges[entry.id];
     return est !== undefined && est > 0 ? est : null;
   };
+  const latestEffectiveRangeKm = latestFuel ? getEffectiveRangeKm(latestFuel) : null;
+  const latestRangeIsEstimated = Boolean(
+    latestFuel && latestFuel.rangeKm === undefined && latestEffectiveRangeKm !== null
+  );
+  const latestFuelDateShort = latestFuel
+    ? parseLocalDate(latestFuel.date).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+      })
+    : '—';
   const allRangeKm =
     Math.round(
       sortedFuelLogs.reduce((sum, entry) => {
@@ -971,6 +1000,8 @@ export default function App() {
                   setSelectedCorner(null);
                   setRoofSelected(false);
                   setFuelViewActive(nextFuelView);
+                  setShowRecentTopUpBox(false);
+                  setShowAllFuelBox(false);
                   setLogSheetMode(nextFuelView ? 'fuel' : 'pressure');
                 }}
                 initial={false}
@@ -990,7 +1021,7 @@ export default function App() {
                     : `Show fuel summary (${latestFuelLitres.toFixed(1)} of ${tankCapacityLitres} L)`
                 }
                 title={fuelViewActive ? 'Back to Tyre View' : 'Fuel Summary'}
-                className="group absolute -right-2 z-20 px-2 flex items-stretch justify-end cursor-pointer focus:outline-none"
+                className="group absolute -right-2 z-40 px-2 flex items-stretch justify-end cursor-pointer focus:outline-none"
               >
                 <span
                   className={`relative w-[11px] h-full rounded-full bg-gradient-to-b from-white/55 via-[#E6E9E5]/45 to-[#D9DDD8]/55 backdrop-blur-xl shadow-[0_6px_18px_rgba(17,19,21,0.08),inset_0_1px_1.5px_rgba(255,255,255,0.92),inset_0_-1px_2px_rgba(17,19,21,0.06)] group-active:scale-[0.95] transition-all overflow-hidden flex flex-col justify-end ${
@@ -1047,6 +1078,8 @@ export default function App() {
                 onSelectCorner={(corner) => {
                   if (corner !== null) {
                     setFuelViewActive(false);
+                    setShowRecentTopUpBox(false);
+                    setShowAllFuelBox(false);
                     setLogSheetMode('pressure');
                   }
                   setSelectedCorner(corner);
@@ -1057,6 +1090,8 @@ export default function App() {
                 onRoofSelectedChange={(sel) => {
                   if (sel) {
                     setFuelViewActive(false);
+                    setShowRecentTopUpBox(false);
+                    setShowAllFuelBox(false);
                     setLogSheetMode('pressure');
                   }
                   setRoofSelected(sel);
@@ -1064,9 +1099,17 @@ export default function App() {
                 fuelViewActive={fuelViewActive}
                 onExitFuelView={() => {
                   setFuelViewActive(false);
+                  setShowRecentTopUpBox(false);
+                  setShowAllFuelBox(false);
                   setLogSheetMode('pressure');
                 }}
                 onCarVerticalBoundsChange={handleCarVerticalBoundsChange}
+                onEditOdometer={() => {
+                  setDraftOdometerKm(
+                    activeCar.odometerKm !== undefined ? String(activeCar.odometerKm) : ''
+                  );
+                  setOdometerModalOpen(true);
+                }}
                 onOpenLogWash={() => {
                   setLogExpanded(false);
                   setAddPurchaseOpen(false);
@@ -1076,116 +1119,169 @@ export default function App() {
               />
             </div>
 
-            {/* 4 Bottom Boxes: Default FL/FR/RL/RR Tyre Cards OR Fuel Summary Boxes when Petrol Gauge clicked */}
+            {/* Bottom Boxes: Default FL/FR/RL/RR Tyre Cards OR 2 Toggleable Fuel Summary Boxes */}
             {fuelViewActive ? (
-              <div className="shrink-0 mt-auto md:mt-0 pb-1.5 md:pb-0 grid grid-cols-2 gap-2.5">
-                {/* Top-Left: Odometer + Car Age */}
+              <motion.div
+                key="fuel-summary-boxes"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="shrink-0 mt-auto md:mt-0 pb-1.5 md:pb-0 grid grid-cols-2 gap-2.5"
+              >
+                {/* Bottom-Left: 7 days <-> Last Top Up */}
                 <button
                   type="button"
-                  onClick={() => {
-                    setDraftOdometerKm(
-                      activeCar.odometerKm !== undefined ? String(activeCar.odometerKm) : ''
-                    );
-                    setOdometerModalOpen(true);
-                  }}
-                  className="px-3 py-2.5 rounded-2xl text-left transition-all cursor-pointer bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)] hover:bg-[#DFE2DD]"
+                  onClick={() => setShowRecentTopUpBox((prev) => !prev)}
+                  className="px-3 py-2.5 rounded-2xl text-left transition-colors cursor-pointer bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)] hover:bg-[#DFE2DD] active:scale-[0.98]"
                 >
-                  <div className="flex items-center justify-between gap-1 whitespace-nowrap">
-                    <span className="font-display text-[12px] font-medium text-[#5E646A] shrink-0">
-                      Odometer
-                    </span>
-                    <span className="font-display text-[13px] font-semibold tracking-tight text-[#111315] tabular-nums whitespace-nowrap">
-                      {carAgeLabel}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 flex items-baseline gap-1">
-                    <span className="font-display text-xl font-bold tabular-nums leading-none">
-                      {activeCar.odometerKm !== undefined
-                        ? activeCar.odometerKm.toLocaleString('en-US')
-                        : '—'}
-                    </span>
-                    {activeCar.odometerKm !== undefined && (
-                      <span className="text-[11px] font-mono text-[#5E646A]">km</span>
-                    )}
+                  <div className="relative overflow-hidden">
+                    <AnimatePresence mode="popLayout" initial={false} custom={showRecentTopUpBox}>
+                      {showRecentTopUpBox ? (
+                        <motion.div
+                          key="last-top-up"
+                          custom={showRecentTopUpBox}
+                          variants={FUEL_CARD_SWAP_VARIANTS}
+                          initial="enter"
+                          animate="center"
+                          exit="exit"
+                          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                          className="w-full"
+                        >
+                          <div className="flex items-center justify-between gap-1 whitespace-nowrap">
+                            <span className="font-display text-[12px] font-medium text-[#5E646A] shrink-0">
+                              Last Top Up
+                            </span>
+                            <span className="font-mono text-[10.5px] sm:text-[11px] tracking-tight text-[#5E646A] tabular-nums whitespace-nowrap">
+                              {latestFuelDateShort}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                            <div className="flex items-baseline gap-1">
+                              <span className="font-display text-xl font-bold tabular-nums leading-none">
+                                {latestEffectiveRangeKm !== null
+                                  ? `${latestRangeIsEstimated ? '~' : ''}${latestEffectiveRangeKm}`
+                                  : '—'}
+                              </span>
+                              {latestEffectiveRangeKm !== null && (
+                                <span className="text-[11px] font-mono text-[#5E646A]">km</span>
+                              )}
+                            </div>
+                            <span className="font-display text-[12px] font-semibold tracking-tight text-[#111315] tabular-nums whitespace-nowrap">
+                              {latestFuel ? formatRmCompact(latestFuel.cost) : '—'}
+                            </span>
+                          </div>
+                        </motion.div>
+                      ) : (
+                        <motion.div
+                          key="seven-days"
+                          custom={showRecentTopUpBox}
+                          variants={FUEL_CARD_SWAP_VARIANTS}
+                          initial="enter"
+                          animate="center"
+                          exit="exit"
+                          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                          className="w-full"
+                        >
+                          <div className="flex items-center justify-between gap-1 whitespace-nowrap">
+                            <span className="font-display text-[12px] font-medium text-[#5E646A] shrink-0">
+                              7 days
+                            </span>
+                            <span className="font-mono text-[10.5px] sm:text-[11px] tracking-tight text-[#5E646A] tabular-nums whitespace-nowrap">
+                              {weekKmPer10Rm !== null ? `${weekKmPer10Rm}/10rm` : '—'}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                            <div className="flex items-baseline gap-1">
+                              <span className="font-display text-xl font-bold tabular-nums leading-none">
+                                {weekRangeKm}
+                              </span>
+                              <span className="text-[11px] font-mono text-[#5E646A]">km</span>
+                            </div>
+                            <span className="font-display text-[12px] font-semibold tracking-tight text-[#111315] tabular-nums whitespace-nowrap">
+                              {formatRmCompact(weekSpentRm)}
+                            </span>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
                 </button>
 
-                {/* Top-Right: All (Total KM driven, km/10RM, Total RM spent) */}
+                {/* Bottom-Right: 30 days <-> All */}
                 <button
                   type="button"
-                  onClick={() => {
-                    setLogSheetMode('fuel');
-                    setLogExpanded(true);
-                  }}
-                  className="px-3 py-2.5 rounded-2xl text-left transition-all cursor-pointer bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)] hover:bg-[#DFE2DD]"
+                  onClick={() => setShowAllFuelBox((prev) => !prev)}
+                  className="px-3 py-2.5 rounded-2xl text-left transition-colors cursor-pointer bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)] hover:bg-[#DFE2DD] active:scale-[0.98]"
                 >
-                  <div className="flex items-center justify-between gap-1 whitespace-nowrap">
-                    <span className="font-display text-[12px] font-medium text-[#5E646A] shrink-0">
-                      All
-                    </span>
-                    <span className="font-mono text-[10.5px] sm:text-[11px] tracking-tight text-[#5E646A] tabular-nums whitespace-nowrap">
-                      {allKmPer10Rm !== null ? `${allKmPer10Rm}/10rm` : '—'}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
-                    <div className="flex items-baseline gap-1">
-                      <span className="font-display text-xl font-bold tabular-nums leading-none">
-                        {allRangeKm}
-                      </span>
-                      <span className="text-[11px] font-mono text-[#5E646A]">km</span>
-                    </div>
-                    <span className="font-display text-[12px] font-semibold tracking-tight text-[#111315] tabular-nums whitespace-nowrap">
-                      {formatRmCompact(allSpentRm)}
-                    </span>
+                  <div className="relative overflow-hidden">
+                    <AnimatePresence mode="popLayout" initial={false} custom={showAllFuelBox}>
+                      {showAllFuelBox ? (
+                        <motion.div
+                          key="all-fuel"
+                          custom={showAllFuelBox}
+                          variants={FUEL_CARD_SWAP_VARIANTS}
+                          initial="enter"
+                          animate="center"
+                          exit="exit"
+                          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                          className="w-full"
+                        >
+                          <div className="flex items-center justify-between gap-1 whitespace-nowrap">
+                            <span className="font-display text-[12px] font-medium text-[#5E646A] shrink-0">
+                              All
+                            </span>
+                            <span className="font-mono text-[10.5px] sm:text-[11px] tracking-tight text-[#5E646A] tabular-nums whitespace-nowrap">
+                              {allKmPer10Rm !== null ? `${allKmPer10Rm}/10rm` : '—'}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                            <div className="flex items-baseline gap-1">
+                              <span className="font-display text-xl font-bold tabular-nums leading-none">
+                                {allRangeKm}
+                              </span>
+                              <span className="text-[11px] font-mono text-[#5E646A]">km</span>
+                            </div>
+                            <span className="font-display text-[12px] font-semibold tracking-tight text-[#111315] tabular-nums whitespace-nowrap">
+                              {formatRmCompact(allSpentRm)}
+                            </span>
+                          </div>
+                        </motion.div>
+                      ) : (
+                        <motion.div
+                          key="thirty-days"
+                          custom={showAllFuelBox}
+                          variants={FUEL_CARD_SWAP_VARIANTS}
+                          initial="enter"
+                          animate="center"
+                          exit="exit"
+                          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                          className="w-full"
+                        >
+                          <div className="flex items-center justify-between gap-1 whitespace-nowrap">
+                            <span className="font-display text-[12px] font-medium text-[#5E646A] shrink-0">
+                              30 days
+                            </span>
+                            <span className="font-mono text-[10.5px] sm:text-[11px] tracking-tight text-[#5E646A] tabular-nums whitespace-nowrap">
+                              {monthKmPer10Rm !== null ? `${monthKmPer10Rm}/10rm` : '—'}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                            <div className="flex items-baseline gap-1">
+                              <span className="font-display text-xl font-bold tabular-nums leading-none">
+                                {monthRangeKm}
+                              </span>
+                              <span className="text-[11px] font-mono text-[#5E646A]">km</span>
+                            </div>
+                            <span className="font-display text-[12px] font-semibold tracking-tight text-[#111315] tabular-nums whitespace-nowrap">
+                              {formatRmCompact(monthSpentRm)}
+                            </span>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
                 </button>
-
-                {/* Bottom-Left: 7 days (Total KM & RM spent + km/10rm) */}
-                <div className="px-3 py-2.5 rounded-2xl text-left bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)]">
-                  <div className="flex items-center justify-between gap-1 whitespace-nowrap">
-                    <span className="font-display text-[12px] font-medium text-[#5E646A] shrink-0">
-                      7 days
-                    </span>
-                    <span className="font-mono text-[10.5px] sm:text-[11px] tracking-tight text-[#5E646A] tabular-nums whitespace-nowrap">
-                      {weekKmPer10Rm !== null ? `${weekKmPer10Rm}/10rm` : '—'}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
-                    <div className="flex items-baseline gap-1">
-                      <span className="font-display text-xl font-bold tabular-nums leading-none">
-                        {weekRangeKm}
-                      </span>
-                      <span className="text-[11px] font-mono text-[#5E646A]">km</span>
-                    </div>
-                    <span className="font-display text-[12px] font-semibold tracking-tight text-[#111315] tabular-nums whitespace-nowrap">
-                      {formatRmCompact(weekSpentRm)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Bottom-Right: 30 days (Total KM & RM spent + km/10rm) */}
-                <div className="px-3 py-2.5 rounded-2xl text-left bg-[#E6E8E4] text-[#111315] shadow-[0_0_8px_1px_rgba(17,19,21,0.07)]">
-                  <div className="flex items-center justify-between gap-1 whitespace-nowrap">
-                    <span className="font-display text-[12px] font-medium text-[#5E646A] shrink-0">
-                      30 days
-                    </span>
-                    <span className="font-mono text-[10.5px] sm:text-[11px] tracking-tight text-[#5E646A] tabular-nums whitespace-nowrap">
-                      {monthKmPer10Rm !== null ? `${monthKmPer10Rm}/10rm` : '—'}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
-                    <div className="flex items-baseline gap-1">
-                      <span className="font-display text-xl font-bold tabular-nums leading-none">
-                        {monthRangeKm}
-                      </span>
-                      <span className="text-[11px] font-mono text-[#5E646A]">km</span>
-                    </div>
-                    <span className="font-display text-[12px] font-semibold tracking-tight text-[#111315] tabular-nums whitespace-nowrap">
-                      {formatRmCompact(monthSpentRm)}
-                    </span>
-                  </div>
-                </div>
-              </div>
+              </motion.div>
             ) : (
               <div className="shrink-0 mt-auto md:mt-0 pb-1.5 md:pb-0 grid grid-cols-2 gap-2.5">
                 {TYRE_CORNERS.map((corner) => {
@@ -1315,6 +1411,8 @@ export default function App() {
           setPendingContactQuery(null);
           setRoofSelected(false);
           setFuelViewActive(false);
+          setShowRecentTopUpBox(false);
+          setShowAllFuelBox(false);
           setLogSheetMode('pressure');
           setActiveTab(tab);
         }}

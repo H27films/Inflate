@@ -792,23 +792,17 @@ export function PressureLogSheet({
                                   }
                                 }}
                                 aria-label={`Edit fuel entry from ${formatDisplayDate(entry.date)}`}
-                                className={`flex items-start justify-between gap-2.5 px-2.5 py-2.5 -mx-2.5 rounded-2xl transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 ${
+                                className={`px-2.5 py-2.5 -mx-2.5 rounded-2xl transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 ${
                                   isEditingRow
                                     ? 'bg-white/[0.12] shadow-[inset_0_1px_1px_rgba(255,255,255,0.18)]'
                                     : 'hover:bg-white/[0.06]'
                                 }`}
                               >
-                                <div className="min-w-0 flex-1">
-                                  {/* Top Row: Date + RM + Range (or Estimated Range) pill */}
-                                  <div className="flex items-center gap-2 flex-wrap">
+                                {/* Top Row: Date + Range (or Estimated Range) pill on left, RM far right */}
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 flex-wrap min-w-0">
                                     <span className="font-display font-semibold text-sm text-white">
                                       {formatDisplayDate(entry.date)}
-                                    </span>
-                                    <span aria-hidden="true" className="text-white/35">
-                                      ·
-                                    </span>
-                                    <span className="font-mono text-xs font-bold text-white tabular-nums">
-                                      {formatRM(entry.cost)}
                                     </span>
                                     {entry.rangeKm !== undefined ? (
                                       <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.10] border border-white/[0.12] font-mono text-[11px] font-semibold tabular-nums text-white shrink-0">
@@ -825,10 +819,15 @@ export function PressureLogSheet({
                                       )
                                     )}
                                   </div>
+                                  <span className="font-mono text-xs font-bold text-white tabular-nums shrink-0 pr-1">
+                                    {formatRM(entry.cost)}
+                                  </span>
+                                </div>
 
-                                  {/* Line 2: Location + Litres Filled */}
-                                  {(entry.station || litresFilled) && (
-                                    <div className="mt-1.5 flex items-center gap-2 flex-wrap text-xs text-white/75">
+                                {/* Line 2: Location + Litres Filled (with bin far-right if no km/10rm row below) */}
+                                {(entry.station || litresFilled) && (
+                                  <div className="mt-1.5 flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 flex-wrap text-xs text-white/75 min-w-0">
                                       {entry.station && (
                                         <span className="inline-flex items-center gap-1 text-white/85 font-medium min-w-0 max-w-[215px]">
                                           <MapPin className="w-3 h-3 text-white/55 shrink-0" />
@@ -841,29 +840,45 @@ export function PressureLogSheet({
                                         </span>
                                       )}
                                     </div>
-                                  )}
+                                    {kmPer10Rm === null && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          onDeleteFuelLog(entry.id);
+                                        }}
+                                        aria-label={`Delete fuel entry from ${entry.date}`}
+                                        className="w-7 h-7 rounded-full flex items-center justify-center text-white/45 hover:text-red-400 hover:bg-white/[0.10] transition-colors shrink-0 cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
 
-                                  {/* Line 3: km per 10RM efficiency pill */}
-                                  {kmPer10Rm !== null && (
-                                    <div className="mt-1.5">
-                                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-500/20 border border-blue-400/40 font-mono text-[11px] font-semibold tabular-nums text-blue-200">
+                                {/* Bottom Row: Glassmorphism blue km / 10 rm pill on left + Bin icon far right */}
+                                {(kmPer10Rm !== null || (!entry.station && !litresFilled)) && (
+                                  <div className="mt-1.5 flex items-center justify-between gap-2">
+                                    {kmPer10Rm !== null ? (
+                                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-gradient-to-b from-sky-400/28 via-blue-500/20 to-blue-600/14 backdrop-blur-md shadow-[inset_0_1px_1px_rgba(191,219,254,0.42),inset_0_-1px_1.5px_rgba(15,23,42,0.35),0_4px_12px_rgba(37,99,235,0.18)] font-mono text-[11px] font-semibold tabular-nums text-sky-100">
                                         {kmPer10Rm} km / 10 rm
                                       </span>
-                                    </div>
-                                  )}
-                                </div>
-
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onDeleteFuelLog(entry.id);
-                                  }}
-                                  aria-label={`Delete fuel entry from ${entry.date}`}
-                                  className="min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center text-white/45 hover:text-red-400 hover:bg-white/[0.10] transition-colors shrink-0 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                    ) : (
+                                      <span />
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onDeleteFuelLog(entry.id);
+                                      }}
+                                      aria-label={`Delete fuel entry from ${entry.date}`}
+                                      className="w-7 h-7 rounded-full flex items-center justify-center text-white/45 hover:text-red-400 hover:bg-white/[0.10] transition-colors shrink-0 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             </li>
                           );

@@ -962,22 +962,40 @@ export default function App() {
                     </button>
                   )}
                 </div>
-                {activeDaysSinceTopUp !== null && (
-                  <span className="font-display text-xl sm:text-2xl font-light tracking-tight text-[#5E646A] tabular-nums leading-tight shrink-0">
-                    {activeDaysSinceTopUp === 0
-                      ? 'Today'
-                      : activeDaysSinceTopUp === 1
-                        ? '1 day'
-                        : `${activeDaysSinceTopUp} days`}
-                  </span>
-                )}
+                <AnimatePresence mode="popLayout" initial={false}>
+                  {activeDaysSinceTopUp !== null && (
+                    <motion.span
+                      key={`${fuelViewActive ? 'fuel' : 'pressure'}-days-${activeDaysSinceTopUp}`}
+                      initial={{ opacity: 0, y: fuelViewActive ? 5 : -5 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: fuelViewActive ? -5 : 5 }}
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      className="font-display text-xl sm:text-2xl font-light tracking-tight text-[#5E646A] tabular-nums leading-tight shrink-0"
+                    >
+                      {activeDaysSinceTopUp === 0
+                        ? 'Today'
+                        : activeDaysSinceTopUp === 1
+                          ? '1 day'
+                          : `${activeDaysSinceTopUp} days`}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
               </div>
               <div className="flex items-baseline justify-between gap-2">
-                <p className="text-xs text-[#5E646A] tabular-nums">
-                  Last Top Up:{' '}
-                  <span>
-                    {activeTopUpDate ? formatWeekdayMonthDay(activeTopUpDate) : '—'}
-                  </span>
+                <p className="text-xs text-[#5E646A] tabular-nums inline-flex items-baseline gap-1 overflow-hidden">
+                  <span>Last Top Up:</span>
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    <motion.span
+                      key={`${fuelViewActive ? 'fuel' : 'pressure'}-date-${activeTopUpDate ?? 'none'}`}
+                      initial={{ opacity: 0, y: fuelViewActive ? 4 : -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: fuelViewActive ? -4 : 4 }}
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      className="inline-block"
+                    >
+                      {activeTopUpDate ? formatWeekdayMonthDay(activeTopUpDate) : '—'}
+                    </motion.span>
+                  </AnimatePresence>
                 </p>
                 {selectedCorner && (
                   <span className="text-xs font-medium text-[#FF5A1F] shrink-0">
@@ -1013,7 +1031,7 @@ export default function App() {
                       ? 46
                       : 104,
                 }}
-                transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+                transition={{ type: 'spring', stiffness: 245, damping: 27 }}
                 aria-pressed={fuelViewActive}
                 aria-label={
                   fuelViewActive
@@ -1120,14 +1138,16 @@ export default function App() {
             </div>
 
             {/* Bottom Boxes: Default FL/FR/RL/RR Tyre Cards OR 2 Toggleable Fuel Summary Boxes */}
-            {fuelViewActive ? (
-              <motion.div
-                key="fuel-summary-boxes"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                className="shrink-0 mt-auto md:mt-0 pb-1.5 md:pb-0 grid grid-cols-2 gap-2.5"
-              >
+            <AnimatePresence mode="wait" initial={false}>
+              {fuelViewActive ? (
+                <motion.div
+                  key="fuel-summary-boxes"
+                  initial={{ opacity: 0, y: 12, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 10, scale: 0.97, transition: { duration: 0.16, ease: 'easeIn' } }}
+                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                  className="shrink-0 mt-auto md:mt-0 pb-1.5 md:pb-0 grid grid-cols-2 gap-2.5"
+                >
                 {/* Bottom-Left: 7 days <-> Last Top Up */}
                 <button
                   type="button"
@@ -1281,9 +1301,16 @@ export default function App() {
                     </AnimatePresence>
                   </div>
                 </button>
-              </motion.div>
-            ) : (
-              <div className="shrink-0 mt-auto md:mt-0 pb-1.5 md:pb-0 grid grid-cols-2 gap-2.5">
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="tyre-corner-boxes"
+                  initial={{ opacity: 0, y: 12, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 10, scale: 0.97, transition: { duration: 0.16, ease: 'easeIn' } }}
+                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                  className="shrink-0 mt-auto md:mt-0 pb-1.5 md:pb-0 grid grid-cols-2 gap-2.5"
+                >
                 {TYRE_CORNERS.map((corner) => {
                   const setKpa = activeCar.recommendedKpa[corner];
                   const psiApprox = Math.round(setKpa * 0.145);
@@ -1363,8 +1390,9 @@ export default function App() {
                     </button>
                   );
                 })}
-              </div>
-            )}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </section>
 
           {/* Floating Rounded Pressure Log Card */}

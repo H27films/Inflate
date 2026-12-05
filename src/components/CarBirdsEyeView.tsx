@@ -66,6 +66,8 @@ const SOURCE_IMAGES: Record<CarId, string> = {
   fortuner: '/assets/aistudio/fortuner_cutout.png',
 };
 
+const SLK_PUMP_IMAGE = '/assets/aistudio/Slk_pump_3804afcb.jpeg';
+
 const PLATE_NUMBERS: Record<CarId, string> = {
   slk250: 'WCD 428D',
   fortuner: 'WSE 4751',
@@ -333,6 +335,148 @@ function processCarAsset(carId: CarId): Promise<string> {
     img.onerror = () => reject(new Error('Failed to load car image'));
     img.src = SOURCE_IMAGES[carId];
   });
+}
+
+let slkPumpProcessedPromise: Promise<string> | null = null;
+
+function processSlkPumpAsset(): Promise<string> {
+  if (slkPumpProcessedPromise) return slkPumpProcessedPromise;
+
+  slkPumpProcessedPromise = new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const w = img.naturalWidth;
+      const h = img.naturalHeight;
+      const sx = Math.round(w * 0.04);
+      const sy = Math.round(h * 0.34);
+      const sw = Math.round(w * 0.92);
+      const sh = Math.round(h * 0.45);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = sw;
+      canvas.height = sh;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(SLK_PUMP_IMAGE);
+        return;
+      }
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+
+      const imgData = ctx.getImageData(0, 0, sw, sh);
+      const data = imgData.data;
+      const total = sw * sh;
+      const visited = new Uint8Array(total);
+      const bgMask = new Uint8Array(total);
+
+      const isStudioBg = (idx4: number): boolean => {
+        const r = data[idx4];
+        const g = data[idx4 + 1];
+        const b = data[idx4 + 2];
+        const maxC = Math.max(r, g, b);
+        const minC = Math.min(r, g, b);
+        const lum = (r + g + b) / 3;
+        return maxC - minC < 14 && lum > 224;
+      };
+
+      const queue = new Int32Array(total);
+      let head = 0;
+      let tail = 0;
+      const trySeed = (p: number) => {
+        if (visited[p]) return;
+        visited[p] = 1;
+        if (isStudioBg(p * 4)) {
+          bgMask[p] = 1;
+          queue[tail++] = p;
+        }
+      };
+
+      for (let x = 0; x < sw; x++) {
+        trySeed(x);
+        trySeed((sh - 1) * sw + x);
+      }
+      for (let y = 1; y < sh - 1; y++) {
+        trySeed(y * sw);
+        trySeed(y * sw + (sw - 1));
+      }
+
+      while (head < tail) {
+        const p = queue[head++];
+        const x = p % sw;
+        const y = (p - x) / sw;
+        if (x > 0) trySeed(p - 1);
+        if (x < sw - 1) trySeed(p + 1);
+        if (y > 0) trySeed(p - sw);
+        if (y < sh - 1) trySeed(p + sw);
+      }
+
+      let minX = sw;
+      let maxX = -1;
+      let minY = sh;
+      let maxY = -1;
+
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+          const p = y * sw + x;
+          const idx4 = p * 4;
+          if (bgMask[p]) {
+            data[idx4 + 3] = 0;
+            continue;
+          }
+          let bgNeighbors = 0;
+          if (x > 0 && bgMask[p - 1]) bgNeighbors++;
+          if (x < sw - 1 && bgMask[p + 1]) bgNeighbors++;
+          if (y > 0 && bgMask[p - sw]) bgNeighbors++;
+          if (y < sh - 1 && bgMask[p + sw]) bgNeighbors++;
+
+          if (bgNeighbors > 0) {
+            const lum = (data[idx4] + data[idx4 + 1] + data[idx4 + 2]) / 3;
+            const maxC = Math.max(data[idx4], data[idx4 + 1], data[idx4 + 2]);
+            const minC = Math.min(data[idx4], data[idx4 + 1], data[idx4 + 2]);
+            if (maxC - minC < 14 && lum > 192) {
+              const fade = Math.max(0, Math.min(1, (232 - lum) / 40));
+              data[idx4 + 3] = Math.round(fade * 255);
+            }
+          }
+
+          if (data[idx4 + 3] > 14) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+
+      ctx.putImageData(imgData, 0, 0);
+
+      if (maxX <= minX || maxY <= minY) {
+        resolve(canvas.toDataURL('image/png'));
+        return;
+      }
+
+      const pad = 12;
+      const cx = Math.max(0, minX - pad);
+      const cy = Math.max(0, minY - pad);
+      const cw = Math.min(sw - cx, maxX - minX + 1 + pad * 2);
+      const ch = Math.min(sh - cy, maxY - minY + 1 + pad * 2);
+
+      const cropped = document.createElement('canvas');
+      cropped.width = cw;
+      cropped.height = ch;
+      const cctx = cropped.getContext('2d');
+      if (!cctx) {
+        resolve(canvas.toDataURL('image/png'));
+        return;
+      }
+      cctx.drawImage(canvas, cx, cy, cw, ch, 0, 0, cw, ch);
+      resolve(cropped.toDataURL('image/png'));
+    };
+    img.onerror = () => resolve(SLK_PUMP_IMAGE);
+    img.src = SLK_PUMP_IMAGE;
+  });
+
+  return slkPumpProcessedPromise;
 }
 
 const verticalBoundsCache = new Map<string, { topFrac: number; bottomFrac: number }>();
@@ -764,6 +908,7 @@ export function CarBirdsEyeView({
 }: CarBirdsEyeViewProps) {
   const prefersReducedMotion = useReducedMotion();
   const [cutoutUrls, setCutoutUrls] = useState<Partial<Record<CarId, string>>>({});
+  const [slkPumpUrl, setSlkPumpUrl] = useState<string | null>(null);
   const [dirtyCutoutUrls, setDirtyCutoutUrls] = useState<Partial<Record<CarVisualKey, string>>>({});
   const [roofSelected, setRoofSelected] = useState(false);
   const [showOdometerOnPlate, setShowOdometerOnPlate] = useState(false);
@@ -842,6 +987,13 @@ export function CarBirdsEyeView({
         })
         .catch(() => {});
     }
+    processSlkPumpAsset()
+      .then((url) => {
+        if (active) {
+          setSlkPumpUrl(url);
+        }
+      })
+      .catch(() => {});
     const preloadOpen = new Image();
     preloadOpen.src = SLK_OPEN_ROOF_IMAGE;
     return () => {
@@ -1033,23 +1185,64 @@ export function CarBirdsEyeView({
         />
       )}
 
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={car.id}
-          initial={{ opacity: 0, scale: 0.96 }}
-          animate={{
-            opacity: 1,
-            scale: zoomTransform.scale,
-            x: zoomTransform.x,
-            y: zoomTransform.y,
-          }}
-          exit={{ opacity: 0, scale: 0.96 }}
-          transition={{ type: 'spring', stiffness: 280, damping: 30 }}
-          onAnimationComplete={() => {
-            if (!isZoomed) setKeepClipped(false);
-          }}
-          className="relative h-full max-w-full aspect-[4/7] flex items-center justify-center origin-center will-change-transform"
-        >
+      <AnimatePresence mode="popLayout" initial={false}>
+        {car.id === 'slk250' && fuelViewActive ? (
+          <motion.div
+            key="slk-fuel-pump"
+            initial={
+              prefersReducedMotion
+                ? { opacity: 0 }
+                : { opacity: 0, scale: 0.9, y: 14, filter: 'blur(5px)' }
+            }
+            animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+            exit={
+              prefersReducedMotion
+                ? { opacity: 0 }
+                : { opacity: 0, scale: 0.92, y: 10, filter: 'blur(4px)' }
+            }
+            transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full h-full flex items-center justify-center pr-5 sm:pr-6 will-change-transform"
+          >
+            <button
+              type="button"
+              onClick={onExitFuelView}
+              aria-label="Switch back to tyre pressure view"
+              className="w-full h-full flex items-center justify-center cursor-pointer focus:outline-none group"
+            >
+              <img
+                src={slkPumpUrl ?? SLK_PUMP_IMAGE}
+                alt={`${car.displayTitle} beside petrol pump`}
+                referrerPolicy="no-referrer"
+                className="max-w-[94%] max-h-[84%] w-auto h-auto object-contain pointer-events-none drop-shadow-[0_12px_20px_rgba(17,19,21,0.08)] group-active:scale-[0.985] transition-transform duration-200"
+              />
+            </button>
+          </motion.div>
+        ) : (
+          <motion.div
+            key={car.id}
+            initial={
+              prefersReducedMotion
+                ? { opacity: 0 }
+                : { opacity: 0, scale: 0.92, y: -10, filter: 'blur(4px)' }
+            }
+            animate={{
+              opacity: 1,
+              scale: zoomTransform.scale,
+              x: zoomTransform.x,
+              y: zoomTransform.y,
+              filter: 'blur(0px)',
+            }}
+            exit={
+              prefersReducedMotion
+                ? { opacity: 0 }
+                : { opacity: 0, scale: 0.91, y: -10, filter: 'blur(4px)' }
+            }
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            onAnimationComplete={() => {
+              if (!isZoomed) setKeepClipped(false);
+            }}
+            className="relative h-full max-w-full aspect-[4/7] flex items-center justify-center origin-center will-change-transform"
+          >
           <motion.div
             animate={{
               scaleX: innerCarScale * widthFactor,
@@ -1630,6 +1823,7 @@ export function CarBirdsEyeView({
             )}
           </AnimatePresence>
         </motion.div>
+        )}
       </AnimatePresence>
 
       {/* Zoomed Wheel Detail & Last 3 Readings Overlay */}

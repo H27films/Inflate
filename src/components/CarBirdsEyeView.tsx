@@ -1185,63 +1185,68 @@ export function CarBirdsEyeView({
         />
       )}
 
-      <AnimatePresence mode="popLayout" initial={false}>
-        {car.id === 'slk250' && fuelViewActive ? (
-          <motion.div
-            key="slk-fuel-pump"
-            initial={
-              prefersReducedMotion
-                ? { opacity: 0 }
-                : { opacity: 0, scale: 0.9, y: 14, filter: 'blur(5px)' }
-            }
-            animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
-            exit={
-              prefersReducedMotion
-                ? { opacity: 0 }
-                : { opacity: 0, scale: 0.92, y: 10, filter: 'blur(4px)' }
-            }
-            transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
-            className="w-full h-full flex items-center justify-center pr-5 sm:pr-6 will-change-transform"
-          >
-            <button
-              type="button"
-              onClick={onExitFuelView}
-              aria-label="Switch back to tyre pressure view"
-              className="w-full h-full flex items-center justify-center cursor-pointer focus:outline-none group"
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={car.id}
+          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
+          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          className="relative w-full h-full flex items-center justify-center"
+        >
+          {car.id === 'slk250' && (
+            <motion.div
+              initial={false}
+              animate={{
+                opacity: fuelViewActive ? 1 : 0,
+                scale: fuelViewActive ? 1 : 0.94,
+                y: fuelViewActive ? '0%' : '2%',
+              }}
+              transition={{
+                duration: prefersReducedMotion ? 0.12 : 0.48,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+              aria-hidden={!fuelViewActive}
+              className={`absolute inset-0 w-full h-full flex items-center justify-center pr-5 sm:pr-6 will-change-transform ${
+                fuelViewActive ? 'pointer-events-auto z-20' : 'pointer-events-none'
+              }`}
             >
-              <img
-                src={slkPumpUrl ?? SLK_PUMP_IMAGE}
-                alt={`${car.displayTitle} beside petrol pump`}
-                referrerPolicy="no-referrer"
-                className="max-w-[94%] max-h-[84%] w-auto h-auto object-contain pointer-events-none drop-shadow-[0_12px_20px_rgba(17,19,21,0.08)] group-active:scale-[0.985] transition-transform duration-200"
-              />
-            </button>
-          </motion.div>
-        ) : (
+              <button
+                type="button"
+                tabIndex={fuelViewActive ? 0 : -1}
+                onClick={onExitFuelView}
+                aria-label="Switch back to tyre pressure view"
+                className="w-full h-full flex items-center justify-center cursor-pointer focus:outline-none group"
+              >
+                <img
+                  src={slkPumpUrl ?? SLK_PUMP_IMAGE}
+                  alt={`${car.displayTitle} beside petrol pump`}
+                  referrerPolicy="no-referrer"
+                  className="max-w-[94%] max-h-[84%] w-auto h-auto object-contain pointer-events-none drop-shadow-[0_12px_20px_rgba(17,19,21,0.08)] group-active:scale-[0.985] transition-transform duration-200"
+                />
+              </button>
+            </motion.div>
+          )}
+
           <motion.div
-            key={car.id}
-            initial={
-              prefersReducedMotion
-                ? { opacity: 0 }
-                : { opacity: 0, scale: 0.92, y: -10, filter: 'blur(4px)' }
-            }
+            initial={false}
             animate={{
-              opacity: 1,
-              scale: zoomTransform.scale,
-              x: zoomTransform.x,
-              y: zoomTransform.y,
-              filter: 'blur(0px)',
+              opacity: car.id === 'slk250' && fuelViewActive ? 0 : 1,
+              scale: car.id === 'slk250' && fuelViewActive ? 0.92 : zoomTransform.scale,
+              x: car.id === 'slk250' && fuelViewActive ? '0%' : zoomTransform.x,
+              y: car.id === 'slk250' && fuelViewActive ? '-2%' : zoomTransform.y,
             }}
-            exit={
-              prefersReducedMotion
-                ? { opacity: 0 }
-                : { opacity: 0, scale: 0.91, y: -10, filter: 'blur(4px)' }
-            }
-            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            transition={{
+              duration: prefersReducedMotion ? 0.12 : isZoomed || keepClipped ? 0.34 : 0.46,
+              ease: [0.22, 1, 0.36, 1],
+            }}
             onAnimationComplete={() => {
               if (!isZoomed) setKeepClipped(false);
             }}
-            className="relative h-full max-w-full aspect-[4/7] flex items-center justify-center origin-center will-change-transform"
+            aria-hidden={car.id === 'slk250' && fuelViewActive}
+            className={`relative h-full max-w-full aspect-[4/7] flex items-center justify-center origin-center will-change-transform ${
+              car.id === 'slk250' && fuelViewActive ? 'pointer-events-none' : ''
+            }`}
           >
           <motion.div
             animate={{
@@ -1822,8 +1827,8 @@ export function CarBirdsEyeView({
               </motion.div>
             )}
           </AnimatePresence>
+          </motion.div>
         </motion.div>
-        )}
       </AnimatePresence>
 
       {/* Zoomed Wheel Detail & Last 3 Readings Overlay */}

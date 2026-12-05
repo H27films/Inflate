@@ -128,6 +128,13 @@ export default function App() {
   const [showRecentTopUpBox, setShowRecentTopUpBox] = useState(false);
   const [showAllFuelBox, setShowAllFuelBox] = useState(false);
   const carStageRef = useRef<HTMLDivElement | null>(null);
+  const carSwipeStartRef = useRef<{
+    x: number;
+    y: number;
+    pointerId: number;
+    triggered: boolean;
+  } | null>(null);
+  const carSwipeConsumedRef = useRef(false);
   const [carStageBounds, setCarStageBounds] = useState<{
     padTop: number;
     innerHeight: number;
@@ -1005,10 +1012,81 @@ export default function App() {
               </div>
             </div>
 
-            {/* Bird's-Eye Car Image without box */}
+            {/* Bird's-Eye Car Image without box (supports swipe right -> fuel mode, swipe left -> pressure mode) */}
             <div
               ref={carStageRef}
-              className="flex-1 lg:flex-none min-h-[160px] max-h-[330px] md:max-h-[255px] lg:h-[clamp(180px,31dvh,310px)] lg:max-h-[310px] py-2 md:py-0 relative"
+              onPointerDown={(e) => {
+                if (e.button !== 0 && e.pointerType === 'mouse') return;
+                carSwipeConsumedRef.current = false;
+                carSwipeStartRef.current = {
+                  x: e.clientX,
+                  y: e.clientY,
+                  pointerId: e.pointerId,
+                  triggered: false,
+                };
+              }}
+              onPointerMove={(e) => {
+                const start = carSwipeStartRef.current;
+                if (!start || start.pointerId !== e.pointerId || start.triggered) return;
+                const dx = e.clientX - start.x;
+                const dy = e.clientY - start.y;
+                if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                  start.triggered = true;
+                  carSwipeConsumedRef.current = true;
+                  if (dx > 0 && !fuelViewActive) {
+                    setSelectedCorner(null);
+                    setRoofSelected(false);
+                    setFuelViewActive(true);
+                    setShowRecentTopUpBox(false);
+                    setShowAllFuelBox(false);
+                    setLogSheetMode('fuel');
+                  } else if (dx < 0 && fuelViewActive) {
+                    setSelectedCorner(null);
+                    setRoofSelected(false);
+                    setFuelViewActive(false);
+                    setShowRecentTopUpBox(false);
+                    setShowAllFuelBox(false);
+                    setLogSheetMode('pressure');
+                  }
+                }
+              }}
+              onPointerUp={(e) => {
+                const start = carSwipeStartRef.current;
+                if (start && start.pointerId === e.pointerId && !start.triggered) {
+                  const dx = e.clientX - start.x;
+                  const dy = e.clientY - start.y;
+                  if (Math.abs(dx) >= 42 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                    carSwipeConsumedRef.current = true;
+                    if (dx > 0 && !fuelViewActive) {
+                      setSelectedCorner(null);
+                      setRoofSelected(false);
+                      setFuelViewActive(true);
+                      setShowRecentTopUpBox(false);
+                      setShowAllFuelBox(false);
+                      setLogSheetMode('fuel');
+                    } else if (dx < 0 && fuelViewActive) {
+                      setSelectedCorner(null);
+                      setRoofSelected(false);
+                      setFuelViewActive(false);
+                      setShowRecentTopUpBox(false);
+                      setShowAllFuelBox(false);
+                      setLogSheetMode('pressure');
+                    }
+                  }
+                }
+                carSwipeStartRef.current = null;
+              }}
+              onPointerCancel={() => {
+                carSwipeStartRef.current = null;
+              }}
+              onClickCapture={(e) => {
+                if (carSwipeConsumedRef.current) {
+                  carSwipeConsumedRef.current = false;
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
+              }}
+              className="flex-1 lg:flex-none min-h-[160px] max-h-[330px] md:max-h-[255px] lg:h-[clamp(180px,31dvh,310px)] lg:max-h-[310px] py-2 md:py-0 relative touch-pan-y select-none"
             >
               {/* Minimalist Vertical Glassmorphism Petrol Bar below Top-Right Days Counter */}
               <motion.button
